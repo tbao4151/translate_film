@@ -1,6 +1,6 @@
 # Vietsub Studio 2.0.0 — Release candidate
 
-Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành: 25/25 bài kiểm thử lõi và giao diện ngoại tuyến đã đạt trên Linux. Lần kiểm thử đầu trên Windows với Python 3.12.9 và FFmpeg 9.1 đạt 24/25; lỗi đọc ASS theo encoding mặc định cp1258 đã được sửa, đang chờ chạy lại trên Windows. AI thật và YouTube thật chưa được xác minh.
+Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành: 25/25 bài kiểm thử lõi và giao diện ngoại tuyến đã đạt trên Linux. Lần kiểm thử đầu trên Windows với Python 3.12.9 và FFmpeg 9.1 đạt 24/25; lỗi đọc ASS theo encoding mặc định cp1258 đã được sửa, người dùng xác nhận đã chạy lại thành công. Lần xử lý video thật đầu tiên phát hiện xung đột Faster Whisper 1.2.1 / PyAV 19.1.0; đã giới hạn PyAV dưới 19 và thêm phép thử giải mã WAV. Chưa xác nhận xử lý AI thật thành công sau bản sửa; YouTube thật chưa được xác minh.
 
 ## Tải mã nguồn
 
@@ -21,9 +21,9 @@ cd translate_film
 
 1. Mở thư mục mã nguồn đã giải nén hoặc clone. Cài Python 3.11 64-bit từ https://www.python.org/downloads/windows/ (3.12 cũng được dự kiến hỗ trợ). Giữ Python Launcher `py` khi cài.
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
-3. Mở `setup.bat`: tạo `.venv` và cài thư viện từ `requirements.txt`. Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
+3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. Các bài kiểm thử tự tạo video mẫu; không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 25 bài kiểm thử lõi/giao diện tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -38,6 +38,17 @@ ollama pull qwen2.5:7b
 ```
 
 `test_ai.bat` không được chạy trong môi trường bàn giao do không thể tải model; đây là phép thử người dùng có thể chạy để xác minh cấu hình thực tế. PASS xác nhận luồng kỹ thuật, không bảo đảm từng câu được dịch chính xác.
+
+### Khắc phục lỗi `metadata_errors`
+
+Faster Whisper 1.2.1 chưa tương thích PyAV 19.x ([lỗi upstream #1589](https://github.com/SYSTRAN/faster-whisper/issues/1589)). Dự án giới hạn `av>=11,<19` cho tới khi có bản Faster Whisper ổn định tương thích. Nếu môi trường cũ đang bị lỗi, đóng ứng dụng, cập nhật mã nguồn rồi chạy:
+
+~~~cmd
+.\.venv\Scripts\python.exe -m pip install "av>=11,<19"
+.\.venv\Scripts\python.exe check_audio_decode.py
+~~~
+
+Khi thấy `Audio decoder OK`, mở lại ứng dụng và tiếp tục dự án. Không cần xóa mô hình đã tải hoặc dữ liệu checkpoint.
 
 ## 2. Quy trình hằng ngày
 
@@ -75,6 +86,7 @@ Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, đ
 ```text
 app.py                  Giao diện desktop
 engine.py               Nhận diện, dịch, lưu trạng thái, FFmpeg, QC
+check_audio_decode.py   Kiểm tra giải mã WAV thật, không tải mô hình
 smoke_ai.py             Test AI thật với clip cục bộ do người dùng chọn
 test_engine.py          Kiểm thử lõi và tích hợp FFmpeg
 test_ui.py              Kiểm thử thao tác giao diện
@@ -111,6 +123,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.0.0 RC | Giao diện desktop, xử lý theo đoạn và checkpoint, NLLB/Ollama, biên tập SRT/ASS, xuất MP4/MKV, thư viện dự án và kiểm tra chất lượng. Nhập mã nguồn lên GitHub, bổ sung hướng dẫn tải/cài đặt và quy định bảo trì tài liệu. | 25 bài test lõi/giao diện trên Linux đạt; chưa xác minh AI thật, YouTube thật và Windows. |
 
 | 2.0.0 RC — 23/12/2026 | Sửa bài test đọc ASS bằng UTF-8 thay vì encoding hệ thống, thêm kiểm tra nội dung tiếng Việt. Ghi nhận cài đặt trên Windows Python 3.12.9 và cách khắc phục PATH WinGet. | 25/25 test trên Linux sau sửa; test ASS đạt khi mô phỏng cp1258; chờ kiểm thử lại Windows. |
+
+| 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

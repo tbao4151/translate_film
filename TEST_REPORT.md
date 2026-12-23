@@ -8,6 +8,14 @@ Người dùng báo cài đặt thành công Python 3.12.9, FFmpeg 9.1, Deno 2.9
 
 Sau sửa: kiểm tra cú pháp Python và chạy `xvfb-run -a python -m unittest -v test_engine test_ui` trên Linux, Python 3.13.5, FFmpeg 7.1.5: 25/25 đạt, không skip (9.038 giây). Chạy riêng bài ASS với mock `Path.read_text` sử dụng cp1258 khi không truyền encoding: đạt 1/1. Đây là mô phỏng encoding, không phải chạy Windows thực tế. Chờ người dùng `git pull` và chạy lại `test.bat`. AI thật và YouTube thật vẫn chưa kiểm thử.
 
+## Kiểm thử video thật và sửa tương thích PyAV (23/12/2026)
+
+- Người dùng xác nhận bộ test Windows đã chạy lại thành công sau bản sửa UTF-8, nhưng không cung cấp log đầy đủ của lần chạy lại.
+- Video cục bộ dài 01:32:47,936: đọc thông tin và trích xuất đoạn đầu thành công; Faster Whisper small được nạp nhưng nhận diện dừng ngay khi giải mã WAV. Faster Whisper 1.2.1 gọi `av.open(metadata_errors=...)` với PyAV 19.1.0, đã bỏ tham số này. Chưa có phụ đề hoàn chỉnh.
+- Cách sửa: thêm `av>=11,<19` vào requirements, theo [báo cáo upstream #1589](https://github.com/SYSTRAN/faster-whisper/issues/1589). Thêm `check_audio_decode.py` chạy bộ giải mã thật trên một WAV PCM mono 16 kHz tự tạo, kiểm tra số mẫu và biên độ; setup.bat và test.bat báo lỗi nếu phép thử không đạt. Không tải model và không dùng video người dùng trong phép thử.
+- Kiểm thử sau sửa trên Linux: kiểm tra cú pháp script mới đạt; mô phỏng bộ giải mã để kiểm tra nhánh thành công và nhánh dữ liệu sai đều đạt. Chạy `xvfb-run -a python -m unittest -q test_engine test_ui`: 25/25 đạt, 8.775 giây. Môi trường Linux không có PyAV/Faster Whisper và không tải được các gói từ pip, nên chưa chạy phép thử bộ giải mã thật tại đây.
+- Cần chạy lại phép thử WAV thật và dịch clip/video trên Windows sau khi cài PyAV tương thích. Chưa xác minh NLLB, Ollama hoặc tải YouTube thực tế.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
