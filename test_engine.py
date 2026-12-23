@@ -70,6 +70,16 @@ class Core(unittest.TestCase):
         cues=[engine.Cue(i,i+1,'你好') for i in range(4)]
         with patch('engine.urllib.request.urlopen',side_effect=open_): result=t.run(cues,1,3,engine.Job(lambda _:None))
         self.assertEqual(result,['Xin chào','Xin chào']); self.assertEqual(len(requests),4); self.assertEqual(requests[0]['style'],'modern'); self.assertEqual(requests[0]['previous_context'],['你好']); self.assertEqual(requests[0]['next_context'],['你好'])
+        self.assertEqual(requests[-1]['previous_translations'],[{'id':1,'zh':'你好','vi':'Xin chào'}])
+    def test_ollama_history_and_context(self):
+        import io
+        cues=[engine.Cue(i,i+1,f'句子{i}') for i in range(30)]; requests=[]
+        def fake(req,timeout):
+            payload=json.loads(json.loads(req.data)['messages'][1]['content']); requests.append(payload)
+            return io.BytesIO(json.dumps({'message':{'content':json.dumps({'translations':[{'id':line['id'],'vi':'Câu dịch'} for line in payload['lines']]})}}).encode())
+        t=engine.OllamaTranslator(engine.Settings('out',translator='ollama',film_context='Chuyển giao cảm giác'),{'names':{},'replace_vi':{}},engine.Job(lambda _:None)); t.set_history([engine.Cue(i,i+1,'Đã dịch') for i in range(16)])
+        with patch('engine.urllib.request.urlopen',side_effect=fake): self.assertEqual(t.run(cues,16,18,engine.Job(lambda _:None)),['Câu dịch']*2)
+        self.assertEqual(requests[0]['film_context'],'Chuyển giao cảm giác'); self.assertEqual(len(requests[0]['previous_context']),12); self.assertEqual(len(requests[0]['next_context']),12); self.assertEqual(requests[0]['previous_translations'][0]['id'],4); self.assertEqual(requests[0]['previous_translations'][-1]['vi'],'Đã dịch')
 
 class FakeTranslator:
     calls=0
@@ -120,6 +130,27 @@ class Integration(unittest.TestCase):
         for size in ('320x180','180x320'):
             with self.subTest(size=size):
                 video=self.make_video(name=f'phim {size}.mp4',size=size); src=self.d/'phu de.srt'; engine.write_srt(src,[engine.Cue(.2,3,'Ôn Đường, Lục Trầm.')]); s=engine.Settings(str(self.out),mode='hard',cover_bottom=15); dest=self.d/f'vietsub {size}.mp4'; engine.render(video,src,dest,s,self.job); info=engine.probe_info(dest); self.assertEqual((info['width'],info['height']),tuple(map(int,size.split('x')))); self.assertGreater(info['audio_tracks'],0); png=engine.preview(video,engine.read_srt(src)[0],s); self.assertTrue(png.startswith(b'\x89PNG')); self.assertFalse(list(self.d.glob('.*.partial-*')))
+    def test_context_cache_resume(self):
+        import io
+        video=self.make_video(duration=40,size='160x90',fps=2,audio=False); source=self.source_srt([engine.Cue(i,i+.4,'你好') for i in range(34)]); s=engine.Settings(str(self.out),source_srt=str(source),translator='ollama',film_context='Hiện đại'); calls=[]; fail=[True]
+        def fake(req,timeout):
+            payload=json.loads(json.loads(req.data)['messages'][1]['content']); calls.append(payload)
+            if fail[0] and payload['lines'][0]['id']==16: raise OSError('test disconnect')
+            return io.BytesIO(json.dumps({'message':{'content':json.dumps({'translations':[{'id':line['id'],'vi':'Câu dịch'} for line in payload['lines']]})}}).encode())
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            with self.assertRaises(RuntimeError): engine.process_video(video,s,self.job)
+            fail[0]=False; calls.clear(); root=engine.process_video(video,s,self.job); meta=self.meta(root)
+            self.assertEqual(calls[0]['lines'][0]['id'],16); self.assertEqual(calls[0]['previous_translations'][-1]['id'],15); self.assertEqual(calls[0]['previous_translations'][-1]['vi'],'Câu dịch')
+            engine.process_video(video,dataclasses.replace(s,film_context='Khác'),self.job); self.assertNotEqual(meta['translation_id'],self.meta(root)['translation_id']); self.assertEqual(len(list(root.glob('.cache/asr_*/all.json'))),1)
+    def test_mask_pixels_and_preview(self):
+        # Real FFmpeg: bright source with burned-in white rectangle in bottom 10%.
+        video=self.d/'burned.mp4'; self.job.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=5:d=2','-vf','drawbox=x=60:y=160:w=200:h=10:color=white:t=fill','-c:v','libx264','-pix_fmt','yuv420p',video],quiet=True)
+        src=self.source_srt([engine.Cue(0,1,'Xin chào')]); dest=self.d/'masked.mp4'; s=engine.Settings(str(self.out),mode='hard',cover_bottom=16)
+        engine.render(video,src,dest,s,self.job)
+        def pixel(path,x,y):
+            return __import__('subprocess').check_output(['ffmpeg','-v','error','-ss','1.5','-i',str(path),'-vf',f'format=rgb24,crop=1:1:{x}:{y}','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'])
+        self.assertGreater(min(pixel(video,100,164)),200); self.assertLess(max(pixel(dest,100,164)),24); self.assertGreater(pixel(dest,100,100)[2],100)
+        self.assertTrue(engine.preview(video,engine.Cue(0,1,'Xin chào'),s).startswith(b'\x89PNG'))
     def test_render_guards(self):
         video=self.make_video(); src=self.d/'x.srt'; engine.write_srt(src,[engine.Cue(0,2,'Chào')]); s=engine.Settings(str(self.out),mode='hard')
         with self.assertRaises(ValueError): engine.render(video,src,video,s,self.job)

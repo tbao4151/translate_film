@@ -1,6 +1,6 @@
 # Vietsub Studio 2.0.0 — Release candidate
 
-Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành: 25/25 bài kiểm thử lõi và giao diện ngoại tuyến đã đạt trên Linux. Lần kiểm thử đầu trên Windows với Python 3.12.9 và FFmpeg 9.1 đạt 24/25; lỗi đọc ASS theo encoding mặc định cp1258 đã được sửa, người dùng xác nhận đã chạy lại thành công. Lần xử lý video thật đầu tiên phát hiện xung đột Faster Whisper 1.2.1 / PyAV 19.1.0; đã giới hạn PyAV dưới 19 và thêm phép thử giải mã WAV. Chưa xác nhận xử lý AI thật thành công sau bản sửa; YouTube thật chưa được xác minh.
+Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test kỹ thuật trên Linux đạt. Chưa xác minh chất lượng dịch Ollama thật, giao diện mới trên Windows hoặc tải YouTube thật.
 
 ## Tải mã nguồn
 
@@ -13,7 +13,7 @@ cd translate_film
 
 ## Giao diện
 
-[Xem trang tạo phụ đề](screenshots/01-tao-phu-de.png) · [Xem trang biên tập](screenshots/02-bien-tap.png) · [Xem trang cài đặt](screenshots/03-cai-dat.png).
+[Xem trang tạo phụ đề](screenshots/01-tao-phu-de.png) · [Xem trang biên tập](screenshots/02-bien-tap.png) · [Xem trang cài đặt](screenshots/03-cai-dat.png) · [Xem hộp thoại xuất video](screenshots/04-xuat-video.png). Ảnh minh họa mới dùng video thử tổng hợp trên Linux.
 
 ![Giao diện tạo phụ đề](screenshots/01-tao-phu-de.png)
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 25 bài kiểm thử lõi/giao diện tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -53,11 +53,29 @@ Khi thấy `Audio decoder OK`, mở lại ứng dụng và tiếp tục dự án
 ## 2. Quy trình hằng ngày
 
 - Trang **Tạo phụ đề**: nhập video MP4/MKV/MOV/WEBM, thư mục video hoặc link YouTube mà bạn có quyền tải và xử lý theo điều khoản nền tảng. Link ví dụ được điền sẵn từ yêu cầu. Ứng dụng không vượt DRM/đăng nhập/chặn truy cập. Nếu tải thất bại, thử cập nhật `update_youtube.bat`, hoặc dùng file cục bộ đã được phép tải.
-- Chọn **Cân bằng · NLLB** (mặc định, CPU) hoặc **Ngữ cảnh · Ollama**. NLLB dịch từng dòng; Ollama dùng các dòng lân cận, từ điển và chỉ dẫn bối cảnh. Không tự chuyển dịch vụ nếu có lỗi.
+- Chọn **Cân bằng · NLLB** (mặc định, CPU) hoặc **Ngữ cảnh · Ollama**. NLLB dịch từng dòng; Ollama dùng tối đa 12 câu trước, 12 câu sau, 12 bản dịch đã chốt gần nhất, từ điển và ghi chú bối cảnh phim. Ngữ cảnh được phục hồi từ checkpoint khi chạy tiếp; không đồng nghĩa với hiểu toàn bộ phim hoặc luôn dịch đúng. Không tự chuyển dịch vụ nếu có lỗi.
 - Chọn **SRT / ASS — kiểm tra trước**. Bấm Bắt đầu. Đổi sang trang Nhật ký để theo dõi. Có thể dừng an toàn sau mỗi phần đã lưu; khi đang chạy model hoặc đang đợi Ollama, thao tác dừng có thể phải chờ phần hiện tại.
 - Trang **Biên tập phụ đề**: tìm tiếng Trung/Việt hoặc mốc bắt đầu, lọc câu cần rà soát, sửa câu và thời gian, thêm/xóa, thay thế văn bản, xem khung hình tại câu đã chọn, Ctrl+Enter để áp dụng và Ctrl+S để lưu. Phần mềm chỉ xem khung hình tĩnh, không phải trình phát phim tích hợp; nút Mở video dùng trình phát hệ thống.
-- Chọn Xuất video: **MP4** gắn chữ cố định, mã hóa lại hình ảnh; **MKV** chứa phụ đề bật/tắt, sao chép luồng video/audio. Kiểu chữ và dải che phụ đề gốc chỉ áp dụng khi xuất MP4. Dải che là hình chữ nhật đen, không phải xóa chữ AI.
+- Chọn Xuất video: **MP4** gắn chữ cố định, mã hóa lại hình ảnh; **MKV** chứa phụ đề bật/tắt, sao chép luồng video/audio. Kiểu chữ và dải che phụ đề gốc chỉ áp dụng khi xuất MP4. Khi chọn MP4, nếu vùng che cũ là 0, ứng dụng đề xuất 16% tính từ đáy. Chỉnh 0–40% ngay ở trang tạo phụ đề hoặc hộp thoại xuất; 0 tắt. Trong hộp thoại xuất, bấm Xem trước vùng che để xem khung hình thật tại câu đang chọn. Tăng tỷ lệ nếu còn chữ Trung và kiểm tra nhiều cảnh. Dải che đen phủ kín vùng chọn, không phải OCR, inpainting hay xóa chữ AI; có thể che hình ảnh bên dưới. MKV sao chép hình ảnh nên không che chữ đã gắn.
 - Thư viện dự án: mở bản dịch mới nhất, tiếp tục lần xử lý dở, mở bản dịch cũ, mở thư mục dự án. Khi nguồn video thay đổi kích thước/thời điểm sửa, tạo dự án mới để tránh cache sai. Không di chuyển nguồn hay thư mục kết quả khi đang xử lý.
+
+### Dịch phim theo ngữ cảnh bằng Ollama
+
+1. Cài [Ollama cho Windows](https://ollama.com/download/windows), mở Ollama và terminal mới, tải model:
+
+~~~cmd
+ollama pull qwen2.5:7b
+ollama list
+~~~
+
+Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn chế, có thể thử `qwen2.5:3b` (khoảng 1,9 GB, chất lượng có thể thấp hơn; xem giấy phép model). Đặt đúng tên model trong Cài đặt nâng cao. Ollama sử dụng CPU/GPU theo cấu hình máy; không cần thay thiết lập Whisper đã dùng trước đó.
+
+2. Mở dự án đã nhận diện trong Thư viện dự án → Mở phụ đề. Trong Cài đặt nâng cao, chọn bối cảnh auto/modern/historical, điền ghi chú phim tối đa 1500 ký tự và chỉnh từ điển tên nhân vật nếu cần.
+3. Trở về Biên tập phụ đề, chọn câu đại diện rồi bấm **Dịch thử 12 câu (Ollama)**. So sánh lời thoại gốc và kết quả trong Nhật ký; phép thử không thay đổi bản dịch đang lưu.
+4. Nếu chấp nhận chất lượng, quay về Biên tập phụ đề, bấm **Dịch lại ngữ cảnh** → Bắt đầu / Tiếp tục xử lý. Không đổi video nguồn, thư mục dự án, nguồn SRT hoặc thiết lập Whisper để tái sử dụng nhận diện cũ. Bản dịch mới có revision riêng; bản cũ được giữ. Sau khi dịch, kiểm tra những đoạn quan trọng rồi xuất MP4 có dải che.
+5. Nếu chỉ muốn sửa vùng che, mở ngay bản dịch hiện có, chọn câu tại cảnh có chữ gốc, bấm Xuất video → MP4 → chỉnh tỷ lệ che → Xem trước vùng che → xuất. Không cần dịch lại.
+
+![Hộp thoại xem trước và xuất MP4](screenshots/04-xuat-video.png)
 
 ## 3. Phim dài hơn một giờ
 
@@ -77,7 +95,7 @@ Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, đ
 - Whisper: `small` CPU mặc định; `medium` hoặc `large-v3` có thể tăng chất lượng nhưng cần nhiều RAM/VRAM và thời gian. CUDA cần driver NVIDIA và các thư viện tương thích CTranslate2 (CUDA 12 cuBLAS, cuDNN 9 theo tài liệu Faster Whisper); GPU không bắt buộc. PyTorch CUDA cho NLLB là cấu hình riêng. Kiểm tra môi trường chỉ xác nhận thư viện/chương trình có mặt, không chứng minh CUDA hoạt động; chạy smoke test `--device cuda` để xác nhận.
 - `audio_track=0` mặc định nhận diện luồng âm thanh đầu. Chọn track khác nếu có nhiều ngôn ngữ. Video xuất giữ các luồng audio; MKV sẽ giữ codec nguồn nếu tương thích.
 - Chọn SRT tiếng Trung UTF-8 nếu đã có: bỏ qua Whisper, dịch theo timeline SRT. Nguồn SRT chỉ dành cho một video, không phải cả thư mục. Chú ý SRT sai hoặc vượt quá thời lượng sẽ báo lỗi.
-- Ollama cần chạy trên `127.0.0.1:11434`, model cục bộ được tải trước. Chế độ `auto`, `modern`, `historical` thay đổi cách xưng hô. Bộ dịch xác minh đủ ID, thử lại và chia nhỏ batch nếu JSON không hợp lệ. Không dùng tên model cloud.
+- Ollama cần chạy trên `127.0.0.1:11434`, model cục bộ được tải trước. Chế độ `auto`, `modern`, `historical` định hướng cách xưng hô. Thay ghi chú phim tạo revision Ollama riêng nhưng giữ cache nhận diện. Bộ dịch xác minh đủ ID, thử lại và chia nhỏ batch nếu JSON không hợp lệ. Không dùng tên model cloud.
 - Từ điển mẫu dành cho phim 转移体感: `names` dùng trong prompt Ollama; `replace_vi` là thay cụm từ kết quả cho cả hai bộ dịch. NLLB không đảm bảo giữ đúng mọi tên gốc. Chỉnh trong giao diện rồi dịch lại; bản dịch cũ vẫn được giữ. Không áp đặt từ điển phim này cho phim khác nếu không phù hợp.
 - Cỡ chữ dùng hệ quy chiếu 720 dòng, tự điều chỉnh theo tỷ lệ phim ngang/dọc. Rà lại dải che chữ bằng Xem khung hình. QC cảnh báo chữ Hán còn sót, đọc nhanh, quá dài, quá ngắn, chồng thời gian và vượt thời lượng; không tự sửa hoặc đảm bảo đúng ngữ nghĩa.
 
@@ -121,10 +139,9 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
 | 2.0.0 RC | Giao diện desktop, xử lý theo đoạn và checkpoint, NLLB/Ollama, biên tập SRT/ASS, xuất MP4/MKV, thư viện dự án và kiểm tra chất lượng. Nhập mã nguồn lên GitHub, bổ sung hướng dẫn tải/cài đặt và quy định bảo trì tài liệu. | 25 bài test lõi/giao diện trên Linux đạt; chưa xác minh AI thật, YouTube thật và Windows. |
-
 | 2.0.0 RC — 23/12/2026 | Sửa bài test đọc ASS bằng UTF-8 thay vì encoding hệ thống, thêm kiểm tra nội dung tiếng Việt. Ghi nhận cài đặt trên Windows Python 3.12.9 và cách khắc phục PATH WinGet. | 25/25 test trên Linux sau sửa; test ASS đạt khi mô phỏng cp1258; chờ kiểm thử lại Windows. |
-
 | 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
+| 2.0.0 RC — nâng cấp ngữ cảnh và vùng che | Bối cảnh phim, 12 câu trước/sau và bản dịch trước, thử dịch 12 câu, dịch lại dùng cache, chỉnh dải che và xem trước trong hộp thoại xuất MP4. | 29/29 test Linux đạt; kiểm tra pixel FFmpeg đạt; chưa chạy Ollama thật và UI mới trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

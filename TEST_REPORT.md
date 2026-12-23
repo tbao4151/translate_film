@@ -16,6 +16,20 @@ Sau sửa: kiểm tra cú pháp Python và chạy `xvfb-run -a python -m unittes
 - Kiểm thử sau sửa trên Linux: kiểm tra cú pháp script mới đạt; mô phỏng bộ giải mã để kiểm tra nhánh thành công và nhánh dữ liệu sai đều đạt. Chạy `xvfb-run -a python -m unittest -q test_engine test_ui`: 25/25 đạt, 8.775 giây. Môi trường Linux không có PyAV/Faster Whisper và không tải được các gói từ pip, nên chưa chạy phép thử bộ giải mã thật tại đây.
 - Cần chạy lại phép thử WAV thật và dịch clip/video trên Windows sau khi cài PyAV tương thích. Chưa xác minh NLLB, Ollama hoặc tải YouTube thực tế.
 
+## Nâng cấp ngữ cảnh và che phụ đề gốc (23/12/2026)
+
+Người dùng xác nhận sau sửa PyAV đã nhận diện, dịch NLLB và xuất video cục bộ dài hơn 1 giờ 30 phút trên Windows. Ảnh kết quả cho thấy dịch chưa tự nhiên theo ngữ cảnh và chữ Trung chồng chữ Việt. Không có video gốc hoặc SRT của phim trong môi trường phát triển, nên không thể định lượng chất lượng ngữ nghĩa hoặc thử che mọi cảnh phim thật.
+
+Bản nâng cấp giữ cache ASR và cache NLLB hiện có; đổi version ngữ cảnh riêng cho Ollama, đưa ghi chú phim vào khóa bản dịch Ollama, phục hồi bản dịch đã chốt khi chạy tiếp, thêm thử dịch 12 câu, điều hướng dịch lại và hộp thoại xuất MP4 có xem trước dải che 0–40%.
+
+Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
+
+- `python -m py_compile engine.py app.py test_engine.py test_ui.py`: đạt.
+- `xvfb-run -a python -m unittest -v test_engine test_ui`: **29/29 đạt, không skip**, 5.715 giây (lần chạy cuối).
+- Test mới: ngữ cảnh trước/sau và lịch sử đã dịch; phục hồi lịch sử từ checkpoint sau gián đoạn và thay ghi chú tạo revision riêng; kiểm tra pixel vùng trắng giả lập chữ gốc biến thành đen sau khi xuất FFmpeg, vùng hình ngoài dải che giữ màu; UI điều hướng dịch lại giữ cấu hình ASR và mở/xem trước/đóng hộp thoại xuất.
+- Ảnh giao diện được chụp từ ứng dụng chạy trên Linux với video tổng hợp và bản dịch giả lập, không sử dụng video cá nhân.
+- Các phản hồi Ollama trong test là giả lập. Chưa chạy model thật, chưa kiểm chứng chất lượng trên bộ phim, chưa chạy bản nâng cấp trên Windows hoặc xác minh tải YouTube thực tế. Phép thử giải mã audio riêng không chạy lại trong môi trường thiếu các thư viện AI. Dải che cố định không tự tìm chữ gốc và không phục hồi nền bị che.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

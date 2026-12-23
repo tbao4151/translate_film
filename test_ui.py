@@ -35,6 +35,23 @@ class UI(unittest.TestCase):
         a.launch(lambda j:'Thông tin mẫu','inspect'); deadline=time.monotonic()+4
         while a.worker and time.monotonic()<deadline: a.update(); time.sleep(.03)
         self.assertIsNone(a.worker); self.assertEqual(a.info.get(),'Thông tin mẫu'); self.assertFalse(a.start.instate(['disabled']))
+    def test_context_and_export_controls(self):
+        a=self.app; a.load_project(self.root/'project.json'); a.update()
+        before=a.settings(); a.retranslate_context(); a.update(); after=a.settings()
+        self.assertEqual(after.translator,'ollama'); self.assertEqual(after.mode,'srt'); self.assertEqual(after.whisper_model,before.whisper_model); self.assertEqual(after.chunk_minutes,before.chunk_minutes); self.assertEqual(after.source_srt,before.source_srt)
+        a.show('editor'); a.v['cover_bottom'].set('0'); a.export_dialog(); a.update()
+        import tkinter as tk
+        from tkinter import ttk
+        d=next(x for x in a.winfo_children() if isinstance(x,tk.Toplevel)); self.assertEqual(d.title(),'Xuất video')
+        def walk(w):
+            yield w
+            for child in w.winfo_children(): yield from walk(child)
+        spin=next(w for w in walk(d) if isinstance(w,ttk.Spinbox)); self.assertEqual(spin.get(),'16')
+        button=next(w for w in walk(d) if isinstance(w,ttk.Button) and w.cget('text')=='Xem trước vùng che'); button.invoke()
+        deadline=time.monotonic()+10
+        while not any(getattr(w,'image',None) for w in walk(d)) and time.monotonic()<deadline: a.update(); time.sleep(.03)
+        self.assertTrue(any(getattr(w,'image',None) for w in walk(d))); a.tk.call(d.protocol('WM_DELETE_WINDOW')); a.update()
+        self.assertFalse(d.winfo_exists())
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)
