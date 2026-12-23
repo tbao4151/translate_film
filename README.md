@@ -1,6 +1,6 @@
 # Vietsub Studio 2.0.0 — Release candidate
 
-Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test lõi/giao diện trên Linux đã đạt ở bản nâng cấp ngữ cảnh. Người dùng đã thử Ollama thật và OCR trên ảnh tại Windows; chất lượng dịch vẫn cần cải thiện. Bản tối ưu OCR mới đạt 13/13 test riêng trên Linux, đang chờ đo tốc độ trên Windows. Chưa xác minh tải YouTube thật.
+Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test lõi/giao diện trên Linux đã đạt ở bản nâng cấp ngữ cảnh. Người dùng đã thử Ollama thật và OCR trên ảnh tại Windows; chất lượng dịch vẫn cần cải thiện. Bản tối ưu OCR đầu tiên đạt 39/42 test trên Windows (ba lỗi phát hiện vùng dòng chữ); bản sửa tính tương thích dùng NumPy đạt 15/15 test OCR riêng trên Linux, đang chờ kiểm thử lại trên Windows. Chưa xác minh tải YouTube thật.
 
 ## Tải mã nguồn
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 13 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu (6 bài tối ưu OCR cần OpenCV tùy chọn; cài requirements-ocr.txt trước nếu kiểm thử OCR), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Nếu chỉ sử dụng dịch âm thanh, các bài tối ưu OCR có thể được bỏ qua khi chưa cài OpenCV; nếu kiểm thử OCR, không chấp nhận các bài đó bị bỏ qua. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 15 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu (tổng 44 bài; cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -105,6 +105,8 @@ Nếu phụ đề dài bị cắt, nhiều dòng, khác màu hoặc nằm cao, m
 
 Chế độ full mặc định quét toàn chiều rộng và 25% vùng đáy, vẫn tối ưu luồng CPU. Có thể chọn `--bottom 10` đến `--bottom 60` và điều chỉnh vùng theo phim.
 
+Bộ phát hiện vùng dòng chữ sử dụng phép toán mặt nạ nhị phân và liên thông 8 hướng bằng NumPy với biên ảnh xác định rõ, không phụ thuộc các phép phát hiện thành phần liên thông của OpenCV. Sau bản sửa tương thích này, checkpoint tạo bởi thuật toán cũ không được dùng lại âm thầm: chọn đầu ra mới hoặc `--restart` để bắt đầu lại đúng phiên bản.
+
 **Dừng và tiếp tục:** Ctrl+C giữ các mẫu đã hoàn thành trong file `<output>.ocr-checkpoint.json`. Checkpoint lưu định kỳ (20 mẫu hoặc 15 giây) và khi dừng có kiểm soát; chạy lại cùng lệnh, video và đường dẫn đầu ra để tiếp tục. Video được giải mã lại để đến mốc đã lưu nhưng không OCR lại mẫu đã hoàn thành. Dùng tên SRT khác hoặc `--restart` nếu muốn bắt đầu lại với thiết lập khác; `--overwrite` chỉ cho phép thay file SRT cuối đã tồn tại. File SRT hoàn chỉnh được ghi khi quét xong và checkpoint được xóa. Nếu mất điện đột ngột, có thể mất các mẫu sau lần lưu gần nhất.
 
 SRT tiếng Trung được xuất UTF-8, gộp mẫu trùng và có thể nối một mẫu trống nếu chữ trở lại. Chỉ đưa SRT vào Vietsub Studio cùng video hoặc clip có timeline tương ứng; không dùng SRT 60 giây làm nguồn đầy đủ cho phim dài. Nếu thử 60 giây, hãy tạo clip 60 giây tương ứng trước khi dịch toàn clip. Nhập SRT nguồn ở Cài đặt nâng cao để bỏ qua Whisper.
@@ -183,6 +185,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.0.0 RC — OCR thử nghiệm | Thêm CLI trích SRT từ clip ngắn bằng RapidOCR, gộp mẫu lặp và hiển thị tiến trình. Không thay đổi pipeline ASR/dịch hiện có. | 6/6 test OCR mới đạt trên Linux; người dùng đã thử OCR trên 5 khung hình; chưa chạy OCR toàn clip thật. |
 
 | 2.0.0 RC — OCR nhanh | Vùng chữ hẹp, tối ưu luồng CPU, Recognition Only có fallback, tái sử dụng mẫu ổn định, checkpoint và ETA. | 13/13 test OCR trên Linux đạt; kiểm tra hình dạng chữ trên 5 ảnh mẫu đạt; chưa benchmark RapidOCR thật trên Windows. |
+
+| 2.0.0 RC — sửa tương thích OCR | Thay phép hình thái và thành phần liên thông bằng NumPy, dữ liệu kiểm thử pixel cố định, kiểm tra biên và vùng mơ hồ. Đổi nhận dạng phiên bản checkpoint. | 15/15 test OCR Linux đạt; bản cũ có 3 lỗi trong 42 test trên Windows; cần chạy lại 44 test trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

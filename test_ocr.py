@@ -9,7 +9,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from ocr_subtitles import (Cue, Hit, FastScanner, crop_geometry, group_hits, line_candidate,
+from ocr_subtitles import (Cue, Hit, FastScanner, binary_box, component_boxes, crop_geometry, group_hits, line_candidate,
                            read_hit, same_line, sampled_frames, save_checkpoint, load_checkpoint,
                            scan_frames, srt_text, video_info)
 
@@ -42,17 +42,33 @@ class OCRTimeline(unittest.TestCase):
                          '1\n00:00:00,250 --> 00:00:01,000\n休克\n\n')
 
 
-@unittest.skipUnless(importlib.util.find_spec('cv2') is not None, 'Optional OCR: install requirements-ocr.txt')
+@unittest.skipUnless(importlib.util.find_spec('numpy') is not None, 'NumPy required')
 class OCRFast(unittest.TestCase):
     @staticmethod
     def frame(text='ABCDE', background=(80, 120, 160)):
-        import cv2
+        # Pixel-defined glyphs keep geometry tests independent of platform-specific
+        # OpenCV Hershey font rendering, antialiasing, and scalar conversions.
         import numpy as np
+        glyphs = {
+            'A': ('01110','10001','10001','11111','10001','10001','10001'),
+            'B': ('11110','10001','10001','11110','10001','10001','11110'),
+            'C': ('01111','10000','10000','10000','10000','10000','01111'),
+            'D': ('11110','10001','10001','10001','10001','10001','11110'),
+            'E': ('11111','10000','10000','11110','10000','10000','11111'),
+            'X': ('10001','10001','01010','00100','01010','10001','10001'),
+        }
+        bits = np.concatenate([np.array([[c == '1' for c in row + '0'] for row in glyphs[ch]], dtype=bool)
+                               for ch in text], axis=1)[:, :-1]
+        bits = np.repeat(np.repeat(bits, 5, axis=0), 5, axis=1)
         frame = np.full((100, 1024, 3), background, dtype=np.uint8)
-        width = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 1.6, 3)[0][0]
-        origin = ((1024-width)//2, 65)
-        cv2.putText(frame, text, origin, cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 8, cv2.LINE_AA)
-        cv2.putText(frame, text, origin, cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), 3, cv2.LINE_AA)
+        mask = np.zeros((100, 1024), dtype=bool)
+        x = (1024-bits.shape[1])//2
+        mask[30:65, x:x+bits.shape[1]] = bits
+        ys, xs = np.nonzero(mask)
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                frame[ys+dy, xs+dx] = 0
+        frame[mask] = 255
         return frame
 
     @staticmethod
@@ -61,6 +77,33 @@ class OCRFast(unittest.TestCase):
             calls.append(kwargs['use_det'])
             return SimpleNamespace(txts=['少爷'], scores=[.99 if kwargs['use_det'] else rec_score])
         return run
+
+    def test_numpy_morphology_and_components(self):
+        import numpy as np
+        mask = np.zeros((5, 6), dtype=bool)
+        mask[0, 0] = mask[1, 1] = mask[3, 4] = True
+        self.assertEqual(sorted(component_boxes(mask)), [(0, 0, 2, 2, 2), (4, 3, 1, 1, 1)])
+        isolated = np.zeros((5, 6), dtype=bool)
+        isolated[0, 0] = True
+        expanded = np.zeros_like(isolated)
+        expanded[:2, :2] = True
+        self.assertTrue(np.array_equal(binary_box(isolated, 1, 1, True), expanded))
+        self.assertTrue(np.array_equal(binary_box(expanded, 1, 1, False), isolated))
+        self.assertTrue(binary_box(np.ones_like(mask), 2, 2, False).all())
+        self.assertEqual(component_boxes(np.zeros_like(mask)), [])
+
+    def test_ambiguous_or_empty_line_fallback(self):
+        import numpy as np
+        frame = self.frame('ABCDE')
+        double = np.full((100, 1024, 3), (80, 120, 160), dtype=np.uint8)
+        double[3:44] = frame[27:68]
+        double[54:95] = frame[27:68]
+        self.assertIsNone(line_candidate(double))
+        self.assertIsNone(line_candidate(np.zeros_like(frame)))
+        calls = []
+        scanner = FastScanner(self.fake_ocr(calls), 4, .75)
+        scanner.scan(double, 0)
+        self.assertEqual(calls, [True])
 
     def test_crop_geometry(self):
         self.assertEqual(crop_geometry(1280, 720, 14, 80, 2), (128, 604, 1024, 100))

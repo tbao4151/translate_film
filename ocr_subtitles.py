@@ -195,26 +195,105 @@ class LineCandidate:
     image: object
 
 
+def binary_box(mask, rx, ry, dilate):
+    """Rectangular binary morphology with explicit neutral borders.
+
+    Use NumPy boolean slices rather than OpenCV scalar conversion or default
+    morphology parameters, which can vary across installed OpenCV releases.
+    """
+    import numpy as np
+    h, w = mask.shape
+    neutral = not dilate
+    combine = np.logical_or if dilate else np.logical_and
+    horizontal = np.full_like(mask, neutral, dtype=bool)
+    padded = np.pad(mask, ((0, 0), (rx, rx)), constant_values=neutral)
+    for j in range(2 * rx + 1):
+        combine(horizontal, padded[:, j:j+w], out=horizontal)
+    result = np.full_like(mask, neutral, dtype=bool)
+    padded = np.pad(horizontal, ((ry, ry), (0, 0)), constant_values=neutral)
+    for j in range(2 * ry + 1):
+        combine(result, padded[j:j+h, :], out=result)
+    return result
+
+
+def component_boxes(mask):
+    """Eight-connected component bounds/areas using row runs (right exclusive).
+
+    Runs avoid per-pixel Python work and do not depend on OpenCV CCL behavior.
+    """
+    import numpy as np
+    edges = np.diff(np.pad(mask.astype('int8'), ((0, 0), (1, 1))), axis=1)
+    starts = np.argwhere(edges == 1)
+    ends = np.argwhere(edges == -1)
+    parents = []
+    runs = []
+    prev = []
+    current = []
+    last_y = -1
+    cursor = 0
+
+    def root(i):
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    for (y, x0), (_, x1) in zip(starts, ends):
+        y, x0, x1 = int(y), int(x0), int(x1)
+        if y != last_y:
+            prev = current if y == last_y + 1 else []
+            current = []
+            cursor = 0
+            last_y = y
+        i = len(runs)
+        parents.append(i)
+        runs.append((x0, x1, y))
+        while cursor < len(prev) and runs[prev[cursor]][1] < x0:
+            cursor += 1
+        k = cursor
+        while k < len(prev) and runs[prev[k]][0] <= x1:
+            parents[root(prev[k])] = root(i)
+            k += 1
+        current.append(i)
+
+    boxes = {}
+    for i, (x0, x1, y) in enumerate(runs):
+        r = root(i)
+        if r not in boxes:
+            boxes[r] = [x0, y, x1, y+1, x1-x0]
+        else:
+            b = boxes[r]
+            b[0] = min(b[0], x0)
+            b[1] = min(b[1], y)
+            b[2] = max(b[2], x1)
+            b[3] = max(b[3], y+1)
+            b[4] += x1-x0
+    return [(x, y, right-x, bottom-y, area)
+            for x, y, right, bottom, area in boxes.values()]
+
+
 def line_candidate(frame):
     """Conservative white-text/dark-outline heuristic for centered single-line subtitles.
 
     The mask is for change detection, not the OCR input. Ambiguous geometry falls
     back to the full detector. Never infer text from the mask alone.
     """
-    import cv2
     import numpy as np
+    if frame.ndim != 3 or frame.shape[2] != 3 or frame.dtype != np.uint8:
+        return None
     h, w = frame.shape[:2]
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    bright = cv2.inRange(frame, (200, 200, 200), (255, 255, 255)) > 0
+    if h < 10 or w < 10:
+        return None
+    b, g, r = (frame[:, :, i].astype(np.uint16) for i in range(3))
+    gray = (29*b + 150*g + 77*r + 128) >> 8
+    bright = (b >= 200) & (g >= 200) & (r >= 200)
     radius = max(1, round(h * .03))
-    dark = cv2.dilate((gray < 80).astype('uint8'), np.ones((2 * radius + 1, 2 * radius + 1), 'uint8')) > 0
-    mask = (bright & dark).astype('uint8')
-    kw, kh = max(3, round(h * .09) * 2 + 1), max(3, round(h * .02) * 2 + 1)
-    merged = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (kw, kh)))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(merged)
+    dark = binary_box(gray < 80, radius, radius, True)
+    mask = bright & dark
+    rx, ry = max(1, round(h * .09)), max(1, round(h * .02))
+    merged = binary_box(binary_box(mask, rx, ry, True), rx, ry, False)
     choices = []
-    for x, y, bw, bh, area in stats[1:]:
-        x, y, bw, bh, area = map(int, (x, y, bw, bh, area))
+    for x, y, bw, bh, area in component_boxes(merged):
         if not (max(10, h * .13) <= bh <= h * .76 and bw >= 1.3 * bh and
                 area >= bw * bh * .12 and abs(x + bw / 2 - w / 2) <= w * .13 and
                 h * .10 <= y + bh / 2 <= h * .90):
@@ -409,7 +488,7 @@ def main():
     duration = min(duration, a.seconds)
     crop = crop_geometry(width, height, bottom, center, offset)
     stat = video.stat()
-    identity = {'video': str(video), 'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns,
+    identity = {'algorithm': 'portable-mask-v2', 'video': str(video), 'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns,
                 'duration': duration, 'fps': a.fps, 'profile': a.profile, 'crop': list(crop),
                 'max_width': max_width, 'threads': a.threads, 'refresh': a.refresh_seconds,
                 'min_score': a.min_score, 'min_hits': a.min_hits}
