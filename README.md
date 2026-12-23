@@ -1,6 +1,6 @@
 # Vietsub Studio 2.0.0 — Release candidate
 
-Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test kỹ thuật trên Linux đạt. Chưa xác minh chất lượng dịch Ollama thật, giao diện mới trên Windows hoặc tải YouTube thật.
+Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test lõi/giao diện trên Linux đã đạt ở bản nâng cấp ngữ cảnh. Người dùng đã thử Ollama thật và OCR trên ảnh tại Windows; chất lượng dịch vẫn cần cải thiện. Bản tối ưu OCR mới đạt 13/13 test riêng trên Linux, đang chờ đo tốc độ trên Windows. Chưa xác minh tải YouTube thật.
 
 ## Tải mã nguồn
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 6 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 13 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu (6 bài tối ưu OCR cần OpenCV tùy chọn; cài requirements-ocr.txt trước nếu kiểm thử OCR), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Nếu chỉ sử dụng dịch âm thanh, các bài tối ưu OCR có thể được bỏ qua khi chưa cài OpenCV; nếu kiểm thử OCR, không chấp nhận các bài đó bị bỏ qua. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -79,22 +79,37 @@ Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn ch�
 
 ### Thử OCR phụ đề Trung có sẵn trên hình ảnh (thử nghiệm)
 
-RapidOCR chạy cục bộ qua ONNX Runtime, không cần VideoSubFinder hoặc ứng dụng EXE OCR bên ngoài. Cài tùy chọn nếu chưa có:
+RapidOCR chạy cục bộ qua ONNX Runtime. Không cần VideoSubFinder, ứng dụng EXE OCR bên ngoài hoặc thay đổi Smart App Control. Nếu chưa cài OCR, dùng:
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt
 ~~~
 
-Chọn một clip có phụ đề Trung nằm gần đáy khung hình. Ví dụ tạo clip 90 giây đầu từ video mà bạn có quyền xử lý, rồi trích xuất SRT:
+**Chế độ nhanh (fast)** phù hợp với phụ đề trắng viền đen, một dòng nằm gần giữa theo chiều ngang ở vùng đáy. Mặc định giới hạn ONNX CPU 4 luồng, OpenCV 1 luồng và tắt nhận diện hướng xoay. Vùng quét rộng 80% ở giữa, cao 14% với khoảng trống 2% phía dưới, giới hạn chiều rộng ảnh OCR 1024 pixel. Với video 1280 × 720, vùng này có tọa độ x=128, y=604, kích thước 1024 × 100; giảm khoảng 56% diện tích so với vùng đáy 25% rộng toàn khung.
+
+Khi hình dạng chữ đủ rõ, thử Recognition Only trên vùng dòng chữ. Nếu độ tin cậy dưới 0,90, không thấy chữ Hán hoặc không xác định được một dòng phù hợp, dùng OCR đầy đủ trên vùng quét đã chọn. So sánh mặt nạ chữ với lần nhận diện gần nhất để tận dụng kết quả khi chữ gần như không đổi; kiểm tra độ khác biệt cả cục bộ lẫn toàn vùng. Mặc định bắt buộc nhận diện lại sau tối đa 2 giây video. Các mẫu tái sử dụng vẫn giữ mốc thời gian gốc.
+
+Thử 60 giây đầu trên clip cục bộ (ví dụ clip 300 giây đã tạo):
 
 ~~~powershell
-ffmpeg -i "E:\Phim\video.mp4" -t 90 -c:v libx264 -preset fast -c:a aac "E:\Phim\ocr_clip.mp4"
-.\.venv\Scripts\python.exe -X utf8 ocr_subtitles.py "E:\Phim\ocr_clip.mp4" --seconds 90 --fps 4 --bottom 25 --output "E:\Phim\ocr_clip.zh.srt"
+.\.venv\Scripts\python.exe -X utf8 ocr_subtitles.py "E:\Phim\ocr_clip_300.mp4" --seconds 60 --fps 3 --profile fast --min-hits 1 --output "E:\Phim\ocr_fast_60.zh.srt"
 ~~~
 
-Script lấy mẫu 4 hình/giây, chỉ đọc 25% vùng đáy, lọc các dòng có chữ Hán với điểm nhận diện từ 0,75, gộp các mẫu có cùng nội dung (cho phép một mẫu trống xen giữa nếu chữ trở lại), giữ tối thiểu hai mẫu, xuất UTF-8 SRT sau khi quét xong và hiển thị tiến trình. Nếu vùng chữ nằm cao hơn, tăng `--bottom` (10–60). Nếu bỏ sót câu ngắn, thử `--min-hits 1` và kiểm tra lại các câu nhiễu. Mỗi lần thử giới hạn 1–300 giây. Dùng tên SRT khác để giữ kết quả cũ hoặc chủ động truyền `--overwrite`.
+Terminal hiển thị số mẫu, số lần gọi OCR, số mẫu tái sử dụng, tốc độ và ETA ước tính. Kiểm tra chất lượng SRT và thời gian chạy trước khi tăng `--seconds 300`. `--min-hits 1` giúp giữ câu ngắn nhưng có thể tăng nhiễu; mặc định là 2. Có thể chỉnh `--threads 4`, `--center-width 80`, `--bottom 14`, `--bottom-offset 2`, `--max-width 1024`, `--refresh-seconds 2`. Thông số bottom là chiều cao vùng quét, bottom-offset là khoảng trống bên dưới vùng quét.
 
-Sau khi kiểm tra SRT, mở đúng clip trong Vietsub Studio, chọn SRT tiếng Trung ở Cài đặt nâng cao, chọn Ollama hoặc NLLB và dịch. Không dùng SRT của clip 90 giây làm nguồn cho cả phim dài. SRT nguồn bỏ qua Whisper. Đây là công cụ CLI thử nghiệm, chưa tích hợp OCR trực tiếp trong UI, chưa đối chiếu ASR tự động, chưa xác định vùng che động. Mốc thời gian phụ thuộc tần suất lấy mẫu; chữ Trung khác ở đáy hình có thể bị nhận nhầm thành phụ đề.
+Nếu phụ đề dài bị cắt, nhiều dòng, khác màu hoặc nằm cao, mở rộng vùng quét hoặc chuyển về chế độ đầy đủ, không dùng lại kết quả khung hình gần trùng. Ví dụ:
+
+~~~powershell
+.\.venv\Scripts\python.exe -X utf8 ocr_subtitles.py "E:\Phim\ocr_clip_300.mp4" --seconds 60 --fps 3 --profile full --min-hits 1 --output "E:\Phim\ocr_full_60.zh.srt"
+~~~
+
+Chế độ full mặc định quét toàn chiều rộng và 25% vùng đáy, vẫn tối ưu luồng CPU. Có thể chọn `--bottom 10` đến `--bottom 60` và điều chỉnh vùng theo phim.
+
+**Dừng và tiếp tục:** Ctrl+C giữ các mẫu đã hoàn thành trong file `<output>.ocr-checkpoint.json`. Checkpoint lưu định kỳ (20 mẫu hoặc 15 giây) và khi dừng có kiểm soát; chạy lại cùng lệnh, video và đường dẫn đầu ra để tiếp tục. Video được giải mã lại để đến mốc đã lưu nhưng không OCR lại mẫu đã hoàn thành. Dùng tên SRT khác hoặc `--restart` nếu muốn bắt đầu lại với thiết lập khác; `--overwrite` chỉ cho phép thay file SRT cuối đã tồn tại. File SRT hoàn chỉnh được ghi khi quét xong và checkpoint được xóa. Nếu mất điện đột ngột, có thể mất các mẫu sau lần lưu gần nhất.
+
+SRT tiếng Trung được xuất UTF-8, gộp mẫu trùng và có thể nối một mẫu trống nếu chữ trở lại. Chỉ đưa SRT vào Vietsub Studio cùng video hoặc clip có timeline tương ứng; không dùng SRT 60 giây làm nguồn đầy đủ cho phim dài. Nếu thử 60 giây, hãy tạo clip 60 giây tương ứng trước khi dịch toàn clip. Nhập SRT nguồn ở Cài đặt nâng cao để bỏ qua Whisper.
+
+Giới hạn: CLI thử nghiệm 1–300 giây; chế độ nhanh có thể bỏ sót thay đổi chữ nhỏ, câu ngắn, chữ ngoài vùng quét hoặc nhầm chữ nền phim. Độ tin cậy OCR không đảm bảo đúng nội dung. Chưa xác minh tốc độ và chất lượng model thật sau bản tối ưu trên Windows, chưa dùng GPU, chưa tích hợp OCR vào UI, chưa kết hợp Whisper tự động hoặc xác định vùng che động. Không thay đổi môi trường AI hiện có.
 
 ## 3. Phim dài hơn một giờ
 
@@ -150,6 +165,7 @@ Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự á
 - [Ollama Structured Outputs](https://docs.ollama.com/capabilities/structured-outputs): schema JSON.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) / [EJS](https://github.com/yt-dlp/ejs): tiếp nhận video được phép tải.
 - [FFmpeg](https://ffmpeg.org/): render và remux.
+- [RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/en/install_usage/rapidocr/usage/): API nhận diện dòng chữ, chế độ Recognition Only và nhận diện đầy đủ.
 - [NLLB-200 distilled 600M](https://huggingface.co/facebook/nllb-200-distilled-600M): giấy phép CC-BY-NC-4.0, dùng phi thương mại. Nếu dùng thương mại, thay bằng mô hình có giấy phép phù hợp. Các model Ollama có giấy phép riêng.
 
 ## 7. GitHub
@@ -165,6 +181,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
 | 2.0.0 RC — nâng cấp ngữ cảnh và vùng che | Bối cảnh phim, 12 câu trước/sau và bản dịch trước, thử dịch 12 câu, dịch lại dùng cache, chỉnh dải che và xem trước trong hộp thoại xuất MP4. | 29/29 test Linux đạt; kiểm tra pixel FFmpeg đạt; chưa chạy Ollama thật và UI mới trên Windows. |
 | 2.0.0 RC — OCR thử nghiệm | Thêm CLI trích SRT từ clip ngắn bằng RapidOCR, gộp mẫu lặp và hiển thị tiến trình. Không thay đổi pipeline ASR/dịch hiện có. | 6/6 test OCR mới đạt trên Linux; người dùng đã thử OCR trên 5 khung hình; chưa chạy OCR toàn clip thật. |
+
+| 2.0.0 RC — OCR nhanh | Vùng chữ hẹp, tối ưu luồng CPU, Recognition Only có fallback, tái sử dụng mẫu ổn định, checkpoint và ETA. | 13/13 test OCR trên Linux đạt; kiểm tra hình dạng chữ trên 5 ảnh mẫu đạt; chưa benchmark RapidOCR thật trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

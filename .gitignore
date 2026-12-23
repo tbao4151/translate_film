@@ -12,3 +12,4 @@ preferences.json
 *.webm
 *.wav
 .env
+*.ocr-checkpoint.json

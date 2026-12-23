@@ -37,6 +37,14 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Môi trường phát triển Linux, Python 3.13.5: `python -m py_compile ocr_subtitles.py test_ocr.py` đạt; `python -m unittest -v test_ocr`: **6/6 đạt, 0 skip, 0,594 giây**. Kiểm tra lọc dòng chữ Hán bằng kết quả giả lập, gộp mẫu, phân biệt khoảng trống và nội dung khác, giới hạn thời lượng, SRT UTF-8 và lấy mẫu/cắt vùng đáy bằng FFmpeg thật trên video tổng hợp.
 - Chưa có RapidOCR trong môi trường phát triển nên chưa chạy model OCR thật qua CLI, chưa xác minh mốc thời gian trên phim thật hoặc chất lượng dịch từ SRT mới. Không chạy lại bộ 29 test cũ trong lượt này; bộ test đó đã đạt ở bản cập nhật trước. Cần chạy `test.bat` và thử clip 90 giây trên Windows. Công cụ thử nghiệm không nhận diện mọi kiểu phụ đề, không xử lý xoay bằng metadata, không tích hợp UI hay đối chiếu Whisper.
 
+## Tối ưu tốc độ OCR (23/12/2026)
+
+- Kết quả người dùng trên RTX 3050 4 GB, RAM 16 GB, ONNX Runtime CPU: bản OCR cũ mất 1.568 giây cho 54,75 giây phim (219 mẫu), sau đó dừng. Kiểm thử riêng 5 ảnh với ONNX intra-op 4, inter-op 1, tắt classifier: ba ảnh sau khi nạp model mất 1,99–2,03 giây/ảnh. Đây là phép đo của người dùng trước khi cập nhật thuật toán nhanh.
+- Bản tối ưu dùng ROI trung tâm, giới hạn chiều rộng, heuristic dòng chữ trắng viền đen, Recognition Only khi xác định được một dòng, fallback OCR đầy đủ nếu không đủ điều kiện, so sánh mặt nạ với lần OCR gần nhất, kiểm tra định kỳ 2 giây và lưu checkpoint. Chế độ full giữ quét đầy đủ, không dùng heuristic tái sử dụng mẫu.
+- Kiểm tra thực tế vùng ảnh bằng OpenCV trên năm ảnh người dùng đã cung cấp: với ROI 1024 × 100 của video 1280 × 720, xác định được vùng dòng chữ ở cả năm ảnh, kể cả dòng hai ký tự trước đó bị bộ phát hiện chữ bỏ sót. Không chạy model RapidOCR trên năm ảnh ở môi trường phát triển, nên chưa xác nhận đọc đúng nội dung trong chế độ Recognition Only. Không đưa ảnh cá nhân lên repo.
+- Linux Python 3.13.5, FFmpeg, OpenCV: `python -m py_compile ocr_subtitles.py test_ocr.py` đạt; `python -m unittest -v test_ocr`: **13/13 đạt, không skip**, 0,974 giây. Kiểm tra cắt/resize bằng FFmpeg thật; kiểm tra dòng chữ ngắn, nền thay đổi, ký tự thay đổi, refresh, fallback và full mode bằng OCR giả lập; checkpoint khi dừng và tiếp tục không OCR lại mẫu cũ. Trong bài kiểm thử tổng hợp, tám mẫu chữ lặp chỉ gọi OCR một lần. Đây không phải benchmark mô hình thật.
+- Không đổi engine, UI, thư viện AI hoặc cấu hình GPU. Chưa chạy lại 29 bài lõi/UI trong lượt này, chưa có RapidOCR/ONNX Runtime tại môi trường Linux để đo tốc độ thật; cần thử 60 giây trên máy Windows và kiểm tra lại SRT. Tổng bộ test hiện có 42 bài (29 lõi/UI, 13 OCR). Sáu bài dùng OpenCV sẽ skip nếu chưa cài tùy chọn OCR. Chưa kết hợp Whisper tự động hoặc hỗ trợ OCR toàn phim.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
