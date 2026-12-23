@@ -2,9 +2,24 @@
 
 Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành: các bài kiểm thử lõi và giao diện ngoại tuyến đã đạt; AI thật, YouTube thật và Windows chưa được xác minh trong môi trường bàn giao.
 
+## Tải mã nguồn
+
+Tải ZIP từ [GitHub](https://github.com/tbao4151/translate_film) (Code → Download ZIP) và giải nén, hoặc clone repository:
+
+```powershell
+git clone https://github.com/tbao4151/translate_film.git
+cd translate_film
+```
+
+## Giao diện
+
+[Xem trang tạo phụ đề](screenshots/01-tao-phu-de.png) · [Xem trang biên tập](screenshots/02-bien-tap.png) · [Xem trang cài đặt](screenshots/03-cai-dat.png).
+
+![Giao diện tạo phụ đề](screenshots/01-tao-phu-de.png)
+
 ## 1. Cài đặt (Windows 10/11, 64-bit)
 
-1. Giải nén toàn bộ thư mục. Cài Python 3.11 64-bit từ https://www.python.org/downloads/windows/ (3.12 cũng được dự kiến hỗ trợ). Giữ Python Launcher `py` khi cài.
+1. Mở thư mục mã nguồn đã giải nén hoặc clone. Cài Python 3.11 64-bit từ https://www.python.org/downloads/windows/ (3.12 cũng được dự kiến hỗ trợ). Giữ Python Launcher `py` khi cài.
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv` và cài thư viện từ `requirements.txt`. Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
 4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. Các bài kiểm thử tự tạo video mẫu; không cần tải phim thật. Sau đó mở `run.bat`.
@@ -86,4 +101,14 @@ Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự á
 
 ## 7. GitHub
 
-Repo mục tiêu: `https://github.com/tbao4151/translate_film`. Lần ghi trước bị công cụ chặn, vì vậy bản này được cung cấp dưới dạng mã nguồn ZIP, chưa có commit trên repo. Có `.gitignore` để loại dữ liệu phim, môi trường ảo và cache. Kiểm tra mã và chính sách sử dụng trước khi commit lên repo public. Không có token hoặc API key trong mã nguồn.
+Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/translate_film), nhánh `main`. Bản 2.0.0 RC đã được nhập lên GitHub từ gói ZIP gốc (19 tệp). Có `.gitignore` để loại dữ liệu phim, môi trường ảo và cache. Không đưa token, API key, dữ liệu phim hoặc thiết lập cá nhân lên repo public.
+
+## 8. Lịch sử phiên bản
+
+| Phiên bản | Thay đổi | Trạng thái |
+|---|---|---|
+| 2.0.0 RC | Giao diện desktop, xử lý theo đoạn và checkpoint, NLLB/Ollama, biên tập SRT/ASS, xuất MP4/MKV, thư viện dự án và kiểm tra chất lượng. Nhập mã nguồn lên GitHub, bổ sung hướng dẫn tải/cài đặt và quy định bảo trì tài liệu. | 25 bài test lõi/giao diện trên Linux đạt; chưa xác minh AI thật, YouTube thật và Windows. |
+
+## 9. Quy định cập nhật tài liệu
+
+`README.md` là tài liệu giới thiệu, cài đặt, sử dụng và trạng thái hiện hành của ứng dụng. Mỗi lần cập nhật mã nguồn phải rà soát và cập nhật README trong cùng thay đổi: chức năng, thao tác giao diện, yêu cầu cài đặt, cấu hình, giới hạn, lịch sử phiên bản và trạng thái kiểm thử tương ứng. Với sửa lỗi nội bộ, ghi ngắn gọn nội dung sửa trong lịch sử thay đổi, không sửa các hướng dẫn không bị ảnh hưởng. Xem [AGENTS.md](AGENTS.md) để biết quy trình dành cho lập trình viên và agent. Kết quả kiểm thử chi tiết lưu tại [TEST_REPORT.md](TEST_REPORT.md); không ghi nhận tính năng hoặc bài kiểm thử chưa thực hiện là đã hoàn thành.

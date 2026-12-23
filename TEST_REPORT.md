@@ -29,7 +29,7 @@ Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để ch�
 - Chưa tải video YouTube XeRUKsAiDS4; chưa kiểm tra độ dài thực tế của link.
 - Chưa chạy Windows, chưa thử driver NVIDIA/CUDA, NVENC, installer winget và cài đặt dependencies trên Windows.
 - Một thử nghiệm bổ sung tạo audio tổng hợp dài 61 phút vượt giới hạn thời gian thực thi, được loại khỏi bộ test chính. Không tính là test đạt; kiểm thử remux video dài và checkpoint theo đoạn đã chạy riêng và đạt.
-- Chưa đẩy commit lên GitHub do thao tác ghi repo trước đó bị chặn. Không phát hành production.
+- Tại thời điểm chạy kiểm thử gốc, thao tác ghi repo bị chặn. Sau đó mã nguồn 2.0.0 RC đã được nhập vào nhánh `main` trên GitHub và đối chiếu mã băm của cả 19 tệp. Việc nhập mã nguồn không đồng nghĩa với phát hành production.
 
 ## Nhật ký chạy cuối
 
