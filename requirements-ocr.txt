@@ -1,0 +1,3 @@
+# Optional OCR pilot; install only when using OCR.
+rapidocr>=3,<4
+onnxruntime>=1.16,<2

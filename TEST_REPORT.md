@@ -30,6 +30,13 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Ảnh giao diện được chụp từ ứng dụng chạy trên Linux với video tổng hợp và bản dịch giả lập, không sử dụng video cá nhân.
 - Các phản hồi Ollama trong test là giả lập. Chưa chạy model thật, chưa kiểm chứng chất lượng trên bộ phim, chưa chạy bản nâng cấp trên Windows hoặc xác minh tải YouTube thực tế. Phép thử giải mã audio riêng không chạy lại trong môi trường thiếu các thư viện AI. Dải che cố định không tự tìm chữ gốc và không phục hồi nền bị che.
 
+## OCR thử nghiệm theo dòng thời gian (23/12/2026)
+
+- Người dùng báo RapidOCR 3.10.1 và ONNX Runtime chạy được trên Windows. Thử 5 khung hình ở vùng đáy 25%: 4 khung hình nhận diện có chữ, điểm nhận diện 99,79–99,99%; 1 khung hình không phát hiện chữ. OCR sửa được lỗi từ đồng âm trong câu về liều thuốc giảm đau. Đây là thử nghiệm 5 ảnh, không phải chỉ số độ chính xác của cả phim.
+- Thêm CLI `ocr_subtitles.py`, yêu cầu OCR tùy chọn và `test_ocr.py`; không đổi engine.py, app.py hay cache hiện tại.
+- Môi trường phát triển Linux, Python 3.13.5: `python -m py_compile ocr_subtitles.py test_ocr.py` đạt; `python -m unittest -v test_ocr`: **6/6 đạt, 0 skip, 0,594 giây**. Kiểm tra lọc dòng chữ Hán bằng kết quả giả lập, gộp mẫu, phân biệt khoảng trống và nội dung khác, giới hạn thời lượng, SRT UTF-8 và lấy mẫu/cắt vùng đáy bằng FFmpeg thật trên video tổng hợp.
+- Chưa có RapidOCR trong môi trường phát triển nên chưa chạy model OCR thật qua CLI, chưa xác minh mốc thời gian trên phim thật hoặc chất lượng dịch từ SRT mới. Không chạy lại bộ 29 test cũ trong lượt này; bộ test đó đã đạt ở bản cập nhật trước. Cần chạy `test.bat` và thử clip 90 giây trên Windows. Công cụ thử nghiệm không nhận diện mọi kiểu phụ đề, không xử lý xoay bằng metadata, không tích hợp UI hay đối chiếu Whisper.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

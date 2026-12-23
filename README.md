@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 6 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu, sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -77,6 +77,25 @@ Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn ch�
 
 ![Hộp thoại xem trước và xuất MP4](screenshots/04-xuat-video.png)
 
+### Thử OCR phụ đề Trung có sẵn trên hình ảnh (thử nghiệm)
+
+RapidOCR chạy cục bộ qua ONNX Runtime, không cần VideoSubFinder hoặc ứng dụng EXE OCR bên ngoài. Cài tùy chọn nếu chưa có:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt
+~~~
+
+Chọn một clip có phụ đề Trung nằm gần đáy khung hình. Ví dụ tạo clip 90 giây đầu từ video mà bạn có quyền xử lý, rồi trích xuất SRT:
+
+~~~powershell
+ffmpeg -i "E:\Phim\video.mp4" -t 90 -c:v libx264 -preset fast -c:a aac "E:\Phim\ocr_clip.mp4"
+.\.venv\Scripts\python.exe -X utf8 ocr_subtitles.py "E:\Phim\ocr_clip.mp4" --seconds 90 --fps 4 --bottom 25 --output "E:\Phim\ocr_clip.zh.srt"
+~~~
+
+Script lấy mẫu 4 hình/giây, chỉ đọc 25% vùng đáy, lọc các dòng có chữ Hán với điểm nhận diện từ 0,75, gộp các mẫu có cùng nội dung (cho phép một mẫu trống xen giữa nếu chữ trở lại), giữ tối thiểu hai mẫu, xuất UTF-8 SRT sau khi quét xong và hiển thị tiến trình. Nếu vùng chữ nằm cao hơn, tăng `--bottom` (10–60). Nếu bỏ sót câu ngắn, thử `--min-hits 1` và kiểm tra lại các câu nhiễu. Mỗi lần thử giới hạn 1–300 giây. Dùng tên SRT khác để giữ kết quả cũ hoặc chủ động truyền `--overwrite`.
+
+Sau khi kiểm tra SRT, mở đúng clip trong Vietsub Studio, chọn SRT tiếng Trung ở Cài đặt nâng cao, chọn Ollama hoặc NLLB và dịch. Không dùng SRT của clip 90 giây làm nguồn cho cả phim dài. SRT nguồn bỏ qua Whisper. Đây là công cụ CLI thử nghiệm, chưa tích hợp OCR trực tiếp trong UI, chưa đối chiếu ASR tự động, chưa xác định vùng che động. Mốc thời gian phụ thuộc tần suất lấy mẫu; chữ Trung khác ở đáy hình có thể bị nhận nhầm thành phụ đề.
+
 ## 3. Phim dài hơn một giờ
 
 Không có giới hạn 60 phút do ứng dụng đặt ra. Mặc định chia âm thanh thành đoạn 5 phút và thêm vùng chồng 3 giây ở biên; thời gian lời thoại được chuyển về timeline gốc. Mỗi đoạn WAV chỉ được tạo tạm. Nhận diện và dịch lưu cache riêng, thay bộ dịch hoặc từ điển không phải nhận diện lại nếu cấu hình ASR và nguồn không đổi. Mỗi revision giữ bản đã sửa riêng. Khôi phục bằng **Thư viện dự án → Tiếp tục xử lý → Bắt đầu** hoặc chọn đúng nguồn và cấu hình cũ.
@@ -104,6 +123,9 @@ Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, đ
 ```text
 app.py                  Giao diện desktop
 engine.py               Nhận diện, dịch, lưu trạng thái, FFmpeg, QC
+ocr_subtitles.py        Thử OCR clip ngắn và xuất SRT tiếng Trung
+requirements-ocr.txt    Thư viện OCR tùy chọn
+test_ocr.py             Kiểm thử timeline OCR và lấy mẫu FFmpeg
 check_audio_decode.py   Kiểm tra giải mã WAV thật, không tải mô hình
 smoke_ai.py             Test AI thật với clip cục bộ do người dùng chọn
 test_engine.py          Kiểm thử lõi và tích hợp FFmpeg
@@ -142,6 +164,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.0.0 RC — 23/12/2026 | Sửa bài test đọc ASS bằng UTF-8 thay vì encoding hệ thống, thêm kiểm tra nội dung tiếng Việt. Ghi nhận cài đặt trên Windows Python 3.12.9 và cách khắc phục PATH WinGet. | 25/25 test trên Linux sau sửa; test ASS đạt khi mô phỏng cp1258; chờ kiểm thử lại Windows. |
 | 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
 | 2.0.0 RC — nâng cấp ngữ cảnh và vùng che | Bối cảnh phim, 12 câu trước/sau và bản dịch trước, thử dịch 12 câu, dịch lại dùng cache, chỉnh dải che và xem trước trong hộp thoại xuất MP4. | 29/29 test Linux đạt; kiểm tra pixel FFmpeg đạt; chưa chạy Ollama thật và UI mới trên Windows. |
+| 2.0.0 RC — OCR thử nghiệm | Thêm CLI trích SRT từ clip ngắn bằng RapidOCR, gộp mẫu lặp và hiển thị tiến trình. Không thay đổi pipeline ASR/dịch hiện có. | 6/6 test OCR mới đạt trên Linux; người dùng đã thử OCR trên 5 khung hình; chưa chạy OCR toàn clip thật. |
 
 ## 9. Quy định cập nhật tài liệu
 
