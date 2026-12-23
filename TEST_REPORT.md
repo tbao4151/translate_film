@@ -2,7 +2,13 @@
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 
-## Kết quả kiểm thử cuối
+## Kiểm thử trên Windows và bản sửa encoding (23/12/2026)
+
+Người dùng báo cài đặt thành công Python 3.12.9, FFmpeg 9.1, Deno 2.9.10 và các thư viện Python; cần bổ sung thư mục WinGet thực tế vào PATH. Chạy `test.bat` trước bản sửa: 24/25 đạt, 1 lỗi, không skip (9.352 giây). Bài `test_ass_aspect_and_escape` lỗi UnicodeDecodeError do `Path.read_text()` dùng cp1258. Engine đã ghi ASS bằng UTF-8; sửa test đọc UTF-8 rõ ràng và kiểm tra thêm nội dung `Xin chào`, không thay đổi engine.
+
+Sau sửa: kiểm tra cú pháp Python và chạy `xvfb-run -a python -m unittest -v test_engine test_ui` trên Linux, Python 3.13.5, FFmpeg 7.1.5: 25/25 đạt, không skip (9.038 giây). Chạy riêng bài ASS với mock `Path.read_text` sử dụng cp1258 khi không truyền encoding: đạt 1/1. Đây là mô phỏng encoding, không phải chạy Windows thực tế. Chờ người dùng `git pull` và chạy lại `test.bat`. AI thật và YouTube thật vẫn chưa kiểm thử.
+
+## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
 |---|---:|---|
@@ -27,7 +33,7 @@ Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để ch�
 
 - Không thể tải mô hình AI vì kết nối từ môi trường chạy mã tới Hugging Face báo lỗi DNS. Do đó chưa chạy Whisper/NLLB/Ollama thật, chưa đánh giá chất lượng dịch của bộ phim thực tế. `smoke_ai.py` và `test_ai.bat` dành cho phép kiểm tra thật trên máy đích.
 - Chưa tải video YouTube XeRUKsAiDS4; chưa kiểm tra độ dài thực tế của link.
-- Chưa chạy Windows, chưa thử driver NVIDIA/CUDA, NVENC, installer winget và cài đặt dependencies trên Windows.
+- Đã có log kiểm thử ngoại tuyến và cài đặt trên Windows do người dùng cung cấp (xem mục cập nhật). Chưa xác nhận kết quả Windows sau bản sửa, driver NVIDIA/CUDA và NVENC.
 - Một thử nghiệm bổ sung tạo audio tổng hợp dài 61 phút vượt giới hạn thời gian thực thi, được loại khỏi bộ test chính. Không tính là test đạt; kiểm thử remux video dài và checkpoint theo đoạn đã chạy riêng và đạt.
 - Tại thời điểm chạy kiểm thử gốc, thao tác ghi repo bị chặn. Sau đó mã nguồn 2.0.0 RC đã được nhập vào nhánh `main` trên GitHub và đối chiếu mã băm của cả 19 tệp. Việc nhập mã nguồn không đồng nghĩa với phát hành production.
 

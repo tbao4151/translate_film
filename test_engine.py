@@ -40,7 +40,7 @@ class Core(unittest.TestCase):
         self.assertEqual(engine.replace_aliases('Chào Lu Chen!',{'replace_vi':{'Lu Chen':'Lục Trầm'}}),'Chào Lục Trầm!')
     def test_ass_aspect_and_escape(self):
         with tempfile.TemporaryDirectory() as td:
-            p=Path(td)/'x.ass'; engine.write_ass(p,[engine.Cue(0,1,'{\\pos(10,10)} Xin chào')],engine.Settings(td), (1080,1920)); text=p.read_text(); self.assertIn('PlayResX: 405',text); self.assertNotIn('{\\pos',text)
+            p=Path(td)/'x.ass'; engine.write_ass(p,[engine.Cue(0,1,'{\\pos(10,10)} Xin chào')],engine.Settings(td), (1080,1920)); text=p.read_text(encoding='utf-8'); self.assertIn('PlayResX: 405',text); self.assertIn('Xin chào',text); self.assertNotIn('{\\pos',text)
     def test_settings(self):
         for kw in ({'chunk_minutes':0},{'margin':30},{'audio_track':-1},{'youtube_quality':123},{'translator':'ollama','ollama_model':'qwen:cloud'},{'translator':'ollama','ollama_model':'x-CLOUD'}):
             with self.subTest(kw=kw),self.assertRaises(ValueError): engine.Settings('out',**kw).validate()
