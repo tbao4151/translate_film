@@ -1,4 +1,4 @@
-# Báo cáo kiểm thử — Vietsub Studio 2.0.0 RC
+# Báo cáo kiểm thử — Vietsub Studio 2.1.0 RC1
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 
@@ -52,6 +52,14 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Linux Python 3.13.5, NumPy 2.3.5, OpenCV 4.13.0: chạy `python -m py_compile ocr_subtitles.py test_ocr.py` thành công; `python -m unittest -v test_ocr`: **15/15 đạt, 0 skip (1,187 giây)**. Trước khi đổi fixture, bản thuật toán mới cũng đạt 13/13 test dùng fixture OpenCV cũ. So sánh 100 mặt nạ ngẫu nhiên với OpenCV 4.13: kết quả liên thông và giãn/co khớp trong các phép thử. Năm ảnh mẫu phim cho cùng tọa độ vùng chữ như phiên bản trước. Thời gian riêng bước xác định vùng chữ trên ảnh mẫu khoảng 2–2,7 ms ở môi trường Linux; không phải thời gian nhận diện RapidOCR.
 - Không thay đổi engine/UI hay phiên bản dependency. Không chạy lại 29 bài lõi/UI trong lượt sửa này; người dùng vừa xác nhận nhóm đó đạt. Tổng bộ test hiện có 44 bài. Chưa có môi trường Windows/OpenCV 5.1 để kiểm chứng bản sửa hoặc model OCR thật. Cần chạy lại test.bat trên Windows rồi đo tốc độ clip 60 giây nếu đạt.
 - Thêm định danh thuật toán `portable-mask-v2` vào checkpoint. Nếu đã có checkpoint từ phiên bản OCR trước, dùng tên đầu ra mới hoặc --restart để tránh trộn mẫu giữa hai thuật toán.
+
+## Nâng cấp toàn bộ pipeline 2.1.0 RC1 (23/12/2026)
+
+- Người dùng đã xác nhận CPU OCR bản trước: clip 60 giây, 76,9 giây xử lý, 180 mẫu, 36 cue. SRT có các lỗi từ đồng âm đã sửa so với mẫu Whisper. Đây là phép đo trước bản 2.1.
+- Bản mới: OCR toàn phim, lưu tiến độ, OCR + Whisper (ưu tiên OCR, bổ sung cue ASR không chồng; báo cáo phần chồng/mâu thuẫn), gộp câu smart/AI có giới hạn, kiểm định/sửa Ollama auto/full, xem trước ROI, đề xuất dải che, môi trường GPU riêng có probe và NVENC auto. Mặc định của dự án cũ vẫn là Whisper, không gộp/không sửa, giữ cache cũ. Revision và cache mới tách theo cấu hình.
+- Linux Python 3.13.5, FFmpeg 7.1.5, Xvfb: kiểm tra cú pháp tệp Python; chạy `xvfb-run -a python -u -m unittest -v test_engine test_ui test_ocr test_pipeline`: **62/62 đạt, không skip, 18,374 giây**. Gồm 24 bài lõi/tích hợp engine, 6 UI, 16 OCR và 16 pipeline. Các model ASR, OCR, Ollama và phiên CUDA được giả lập ở test tương ứng; FFmpeg thật. Test OCR CLI toàn phim giả lập timeline 3.665 giây, SRT giữ đúng mốc trên 1 giờ; engine có bài FFmpeg thật dài 61 phút. Test UI xác nhận preset hybrid, ROI preview, đề xuất vùng che và điều hướng cũ. Test hybrid xác nhận cache, báo cáo, nhóm và revision; test review giữ bản nháp tốt nếu lượt sửa làm lỗi.
+- Chạy quy tắc smart grouping trên file SRT người dùng đã cung cấp: 36 cue → 17 nhóm, kiểm tra ID liền nhau và mốc đầu/cuối. Đã bổ sung rào chắn cho lượt thoại ngắn và dấu hiệu đổi người nói như lời gọi, câu trả lời. Không tải file của người dùng lên GitHub, không khẳng định nhóm hoàn toàn đúng người nói.
+- Chưa chạy OCR/Whisper/Qwen thật cho toàn phim với pipeline mới, chưa chạy probe CUDA/NVENC trên RTX 3050, chưa xác minh tải YouTube thật hoặc bản 2.1 trên Windows. Phần GPU cài riêng; nếu thiếu DLL/VRAM, auto fallback CPU. Không thay đổi môi trường AI của người dùng. Chưa chạy check_audio_decode.py trong môi trường Linux vì không có bộ PyAV/Faster Whisper thật. Cần chạy test.bat và clip thử trên Windows; test GPU bằng setup_ocr_gpu.bat trước khi chọn cuda.
 
 ## Kết quả kiểm thử gốc trên Linux
 

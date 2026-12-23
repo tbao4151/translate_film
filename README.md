@@ -1,6 +1,6 @@
-# Vietsub Studio 2.0.0 — Release candidate
+# Vietsub Studio 2.1.0 RC1 — Hybrid OCR & Whisper
 
-Ứng dụng desktop Windows chuyên tạo phụ đề tiếng Việt cho phim tiếng Trung. Không cần tài khoản, server hoặc API trả phí. Nguồn phim và kết quả xử lý nằm trên máy của bạn. Đây là bản ứng viên phát hành. Người dùng đã xác nhận nhận diện, dịch NLLB và xuất được một video cục bộ dài hơn 1 giờ 30 phút trên Windows Python 3.12.9, sau khi sửa encoding ASS và tương thích PyAV. Bản cập nhật mới nâng cấp dịch theo ngữ cảnh và giao diện che phụ đề gốc; 29/29 test lõi/giao diện trên Linux đã đạt ở bản nâng cấp ngữ cảnh. Người dùng đã thử Ollama thật và OCR trên ảnh tại Windows; chất lượng dịch vẫn cần cải thiện. Bản tối ưu OCR đầu tiên đạt 39/42 test trên Windows (ba lỗi phát hiện vùng dòng chữ); bản sửa tính tương thích dùng NumPy đạt 15/15 test OCR riêng trên Linux, đang chờ kiểm thử lại trên Windows. Chưa xác minh tải YouTube thật.
+Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Đã đạt 62/62 kiểm thử tự động trên Linux. Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Chưa kiểm chứng pipeline mới với model thật trên Windows hoặc RTX 3050; xem TEST_REPORT.md.
 
 ## Tải mã nguồn
 
@@ -13,7 +13,7 @@ cd translate_film
 
 ## Giao diện
 
-[Xem trang tạo phụ đề](screenshots/01-tao-phu-de.png) · [Xem trang biên tập](screenshots/02-bien-tap.png) · [Xem trang cài đặt](screenshots/03-cai-dat.png) · [Xem hộp thoại xuất video](screenshots/04-xuat-video.png). Ảnh minh họa mới dùng video thử tổng hợp trên Linux.
+[Xem trang tạo phụ đề](screenshots/01-tao-phu-de.png) · [Xem trang biên tập](screenshots/02-bien-tap.png) · [Xem trang cài đặt](screenshots/03-cai-dat.png) · [Xem hộp thoại xuất video](screenshots/04-xuat-video.png). Ảnh minh họa được chụp từ bản 2.0 trên Linux; bản 2.1 bổ sung preset và mục cài đặt OCR mô tả bên dưới.
 
 ![Giao diện tạo phụ đề](screenshots/01-tao-phu-de.png)
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 29 bài kiểm thử lõi/giao diện và 15 bài kiểm thử OCR timeline/FFmpeg tự tạo video mẫu (tổng 44 bài; cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 62 bài kiểm thử lõi, giao diện, OCR và hybrid pipeline (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -53,7 +53,7 @@ Khi thấy `Audio decoder OK`, mở lại ứng dụng và tiếp tục dự án
 ## 2. Quy trình hằng ngày
 
 - Trang **Tạo phụ đề**: nhập video MP4/MKV/MOV/WEBM, thư mục video hoặc link YouTube mà bạn có quyền tải và xử lý theo điều khoản nền tảng. Link ví dụ được điền sẵn từ yêu cầu. Ứng dụng không vượt DRM/đăng nhập/chặn truy cập. Nếu tải thất bại, thử cập nhật `update_youtube.bat`, hoặc dùng file cục bộ đã được phép tải.
-- Chọn **Cân bằng · NLLB** (mặc định, CPU) hoặc **Ngữ cảnh · Ollama**. NLLB dịch từng dòng; Ollama dùng tối đa 12 câu trước, 12 câu sau, 12 bản dịch đã chốt gần nhất, từ điển và ghi chú bối cảnh phim. Ngữ cảnh được phục hồi từ checkpoint khi chạy tiếp; không đồng nghĩa với hiểu toàn bộ phim hoặc luôn dịch đúng. Không tự chuyển dịch vụ nếu có lỗi.
+- Chọn **Cân bằng · NLLB** (Whisper, mặc định CPU), **Ngữ cảnh · Ollama**, **OCR + Whisper · Ollama** (khuyến nghị với phụ đề Trung gắn sẵn), hoặc **OCR · Ollama** (chỉ đọc chữ trong hình). NLLB dịch từng dòng; Ollama dùng tối đa 12 câu trước, 12 câu sau, 12 bản dịch đã chốt gần nhất, từ điển và ghi chú bối cảnh phim. Ngữ cảnh được phục hồi từ checkpoint khi chạy tiếp; không đồng nghĩa với hiểu toàn bộ phim hoặc luôn dịch đúng. Không tự chuyển dịch vụ nếu có lỗi.
 - Chọn **SRT / ASS — kiểm tra trước**. Bấm Bắt đầu. Đổi sang trang Nhật ký để theo dõi. Có thể dừng an toàn sau mỗi phần đã lưu; khi đang chạy model hoặc đang đợi Ollama, thao tác dừng có thể phải chờ phần hiện tại.
 - Trang **Biên tập phụ đề**: tìm tiếng Trung/Việt hoặc mốc bắt đầu, lọc câu cần rà soát, sửa câu và thời gian, thêm/xóa, thay thế văn bản, xem khung hình tại câu đã chọn, Ctrl+Enter để áp dụng và Ctrl+S để lưu. Phần mềm chỉ xem khung hình tĩnh, không phải trình phát phim tích hợp; nút Mở video dùng trình phát hệ thống.
 - Chọn Xuất video: **MP4** gắn chữ cố định, mã hóa lại hình ảnh; **MKV** chứa phụ đề bật/tắt, sao chép luồng video/audio. Kiểu chữ và dải che phụ đề gốc chỉ áp dụng khi xuất MP4. Khi chọn MP4, nếu vùng che cũ là 0, ứng dụng đề xuất 16% tính từ đáy. Chỉnh 0–40% ngay ở trang tạo phụ đề hoặc hộp thoại xuất; 0 tắt. Trong hộp thoại xuất, bấm Xem trước vùng che để xem khung hình thật tại câu đang chọn. Tăng tỷ lệ nếu còn chữ Trung và kiểm tra nhiều cảnh. Dải che đen phủ kín vùng chọn, không phải OCR, inpainting hay xóa chữ AI; có thể che hình ảnh bên dưới. MKV sao chép hình ảnh nên không che chữ đã gắn.
@@ -77,7 +77,33 @@ Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn ch�
 
 ![Hộp thoại xem trước và xuất MP4](screenshots/04-xuat-video.png)
 
-### Thử OCR phụ đề Trung có sẵn trên hình ảnh (thử nghiệm)
+### Pipeline OCR + Whisper (2.1 RC1)
+
+1. Cập nhật mã nguồn, cài OCR CPU nếu chưa có: `python -m pip install -r requirements-ocr.txt` bằng Python của `.venv`. Khởi chạy Ollama và kiểm tra model `qwen2.5:7b` đã tải.
+2. Trang Tạo phụ đề: chọn video và preset **OCR + Whisper · Ollama**. Preset đặt OCR 3 mẫu/giây, fast, 4 luồng, thiết bị auto; smart grouping; kiểm định auto; encoder auto và dải che 16%. SRT nguồn nhập tay bị bỏ chọn khi áp dụng preset để tránh bỏ qua nhận diện.
+3. Cài đặt nâng cao → **OCR, hợp nhất nguồn & kiểm định**: bấm **Xem vùng OCR**, nhập các mốc giây khác nhau và xác nhận chữ nằm trong khung xanh. Vùng mặc định phù hợp phim chữ một dòng ở đáy; phim nhiều dòng hoặc vị trí khác cần chọn full và tăng chiều cao/chiều rộng, chỉnh khoảng cách đáy.
+4. Chọn **SRT / ASS — kiểm tra trước**, bấm Bắt đầu / Tiếp tục xử lý. OCR quét hết phim; với hybrid, Whisper nhận diện toàn bộ âm thanh (hoặc dùng cache Whisper hợp lệ), OCR giữ lời thoại có chữ, Whisper bổ sung các cue không chồng OCR. Chồng một phần hoặc mâu thuẫn được ghi vào báo cáo, không tự cắt lời hoặc đoán chữ thiếu. Không có âm thanh thì dùng OCR.
+5. Gộp câu `smart` dùng quy tắc ngữ pháp, dấu câu, khoảng nghỉ và giới hạn độ dài. `ai` gọi Ollama chọn nhóm ID, kiểm tra đủ ID, đúng thứ tự/timeline và tự fallback smart nếu model lỗi. `off` giữ cue ban đầu. Gộp câu vẫn có thể nhầm người nói vì không có diarization; hãy rà soát.
+6. Kiểm định `auto` sửa các câu bị đánh dấu; `full` kiểm định toàn bộ câu bằng Ollama; `off` không tự sửa. Các cảnh báo còn lại xuất hiện ở trình biên tập và báo cáo. Không bảo đảm dịch đúng nghĩa hay mọi lỗi đều được phát hiện.
+7. Biên tập phụ đề rồi xuất MP4. Nút **Dùng vùng OCR để che MP4** đề xuất dải đen từ đáy theo ROI (tối đa 40%); xem trước vùng che trước khi xuất. Encoder auto kiểm tra NVENC bằng phép mã hóa một frame thật, fallback libx264 nếu phép thử không đạt. Đây không phải xóa chữ bằng AI.
+
+Bản dịch mỗi revision có `raw.zh.srt` (lời thoại trước khi gộp), `auto.zh.srt`, `auto.vi.srt`, `recognition_report.json` (mâu thuẫn/đoạn chồng một phần), `groups.json` (khi bật gộp), và `translation_qc.json` (cảnh báo còn lại). OCR, ASR, nhóm AI và dịch có cache riêng. Giữ nguyên video và cài đặt để tiếp tục; bản dịch cũ không bị ghi đè bởi revision mới. SRT nguồn nhập tay luôn ưu tiên nếu được chọn lại.
+
+### Tăng tốc GPU NVIDIA (tùy chọn)
+
+RTX 3050 4 GB: ưu tiên một model mỗi lần; OCR chạy trong tiến trình riêng để giải phóng VRAM trước Whisper/Ollama. Không cài onnxruntime-gpu vào `.venv` CPU.
+
+~~~powershell
+.\setup_ocr_gpu.bat
+~~~
+
+Script tạo `.venv-ocr-gpu`, cài ONNX Runtime GPU và CUDA/cuDNN DLL tùy chọn qua pip, kiểm tra phụ thuộc và chạy phép thử detector/recognizer thực trên ảnh tổng hợp. Cần driver NVIDIA tương thích CUDA 12/cuDNN 9, dung lượng đĩa và kết nối tải thư viện/model. Nếu setup/probe thất bại, giữ CPU; không cần cài lại môi trường chính.
+
+Chọn OCR `cuda` nếu probe báo thành công; `auto` thử CUDA nếu môi trường riêng tồn tại, nếu không dùng CPU và ghi log. Khi CUDA lỗi, auto dùng checkpoint CPU riêng; CUDA chỉ định rõ sẽ báo lỗi thay vì âm thầm fallback. CUDA provider được kiểm tra trên phiên model thật. Nếu dự án auto đã hoàn thành bằng CPU, đổi sang cuda để tạo nhận diện GPU riêng, hoặc tiếp tục dùng bản CPU đã có. Whisper CUDA có yêu cầu CTranslate2 riêng; không bắt buộc bật. Ollama tự phân bổ CPU/GPU theo cấu hình máy. Đóng chương trình nặng GPU nếu thiếu VRAM. Kiểm tra bằng `nvidia-smi` khi chạy.
+
+Chưa đo tốc độ RTX 3050 thực tế và chưa xác nhận tất cả phiên bản driver/phụ thuộc Windows. Chỉ bật GPU sau khi phép thử thật thành công.
+
+### OCR bằng dòng lệnh (độc lập, toàn phim hoặc đoạn thử)
 
 RapidOCR chạy cục bộ qua ONNX Runtime. Không cần VideoSubFinder, ứng dụng EXE OCR bên ngoài hoặc thay đổi Smart App Control. Nếu chưa cài OCR, dùng:
 
@@ -95,7 +121,7 @@ Thử 60 giây đầu trên clip cục bộ (ví dụ clip 300 giây đã tạo)
 .\.venv\Scripts\python.exe -X utf8 ocr_subtitles.py "E:\Phim\ocr_clip_300.mp4" --seconds 60 --fps 3 --profile fast --min-hits 1 --output "E:\Phim\ocr_fast_60.zh.srt"
 ~~~
 
-Terminal hiển thị số mẫu, số lần gọi OCR, số mẫu tái sử dụng, tốc độ và ETA ước tính. Kiểm tra chất lượng SRT và thời gian chạy trước khi tăng `--seconds 300`. `--min-hits 1` giúp giữ câu ngắn nhưng có thể tăng nhiễu; mặc định là 2. Có thể chỉnh `--threads 4`, `--center-width 80`, `--bottom 14`, `--bottom-offset 2`, `--max-width 1024`, `--refresh-seconds 2`. Thông số bottom là chiều cao vùng quét, bottom-offset là khoảng trống bên dưới vùng quét.
+Terminal hiển thị số mẫu, số lần gọi OCR, số mẫu tái sử dụng, tốc độ và ETA ước tính. Kiểm tra chất lượng SRT và thời gian chạy trước khi tăng `--seconds 300` hoặc đặt `--seconds 0` để quét cả phim. `--min-hits 1` giúp giữ câu ngắn nhưng có thể tăng nhiễu; mặc định là 2. Có thể chỉnh `--threads 4`, `--center-width 80`, `--bottom 14`, `--bottom-offset 2`, `--max-width 1024`, `--refresh-seconds 2`. Thông số bottom là chiều cao vùng quét, bottom-offset là khoảng trống bên dưới vùng quét.
 
 Nếu phụ đề dài bị cắt, nhiều dòng, khác màu hoặc nằm cao, mở rộng vùng quét hoặc chuyển về chế độ đầy đủ, không dùng lại kết quả khung hình gần trùng. Ví dụ:
 
@@ -107,11 +133,11 @@ Chế độ full mặc định quét toàn chiều rộng và 25% vùng đáy, v
 
 Bộ phát hiện vùng dòng chữ sử dụng phép toán mặt nạ nhị phân và liên thông 8 hướng bằng NumPy với biên ảnh xác định rõ, không phụ thuộc các phép phát hiện thành phần liên thông của OpenCV. Sau bản sửa tương thích này, checkpoint tạo bởi thuật toán cũ không được dùng lại âm thầm: chọn đầu ra mới hoặc `--restart` để bắt đầu lại đúng phiên bản.
 
-**Dừng và tiếp tục:** Ctrl+C giữ các mẫu đã hoàn thành trong file `<output>.ocr-checkpoint.json`. Checkpoint lưu định kỳ (20 mẫu hoặc 15 giây) và khi dừng có kiểm soát; chạy lại cùng lệnh, video và đường dẫn đầu ra để tiếp tục. Video được giải mã lại để đến mốc đã lưu nhưng không OCR lại mẫu đã hoàn thành. Dùng tên SRT khác hoặc `--restart` nếu muốn bắt đầu lại với thiết lập khác; `--overwrite` chỉ cho phép thay file SRT cuối đã tồn tại. File SRT hoàn chỉnh được ghi khi quét xong và checkpoint được xóa. Nếu mất điện đột ngột, có thể mất các mẫu sau lần lưu gần nhất.
+**Dừng và tiếp tục:** Ctrl+C giữ các mẫu đã hoàn thành trong file `<output>.ocr-checkpoint.json`. Checkpoint lưu định kỳ (100 mẫu hoặc 10 giây) và khi dừng có kiểm soát; chạy lại cùng lệnh, video và đường dẫn đầu ra để tiếp tục. Video được giải mã lại để đến mốc đã lưu nhưng không OCR lại mẫu đã hoàn thành. Dùng tên SRT khác hoặc `--restart` nếu muốn bắt đầu lại với thiết lập khác; `--overwrite` chỉ cho phép thay file SRT cuối đã tồn tại. File SRT hoàn chỉnh được ghi khi quét xong và checkpoint được xóa. Nếu mất điện đột ngột, có thể mất các mẫu sau lần lưu gần nhất.
 
 SRT tiếng Trung được xuất UTF-8, gộp mẫu trùng và có thể nối một mẫu trống nếu chữ trở lại. Chỉ đưa SRT vào Vietsub Studio cùng video hoặc clip có timeline tương ứng; không dùng SRT 60 giây làm nguồn đầy đủ cho phim dài. Nếu thử 60 giây, hãy tạo clip 60 giây tương ứng trước khi dịch toàn clip. Nhập SRT nguồn ở Cài đặt nâng cao để bỏ qua Whisper.
 
-Giới hạn: CLI thử nghiệm 1–300 giây; chế độ nhanh có thể bỏ sót thay đổi chữ nhỏ, câu ngắn, chữ ngoài vùng quét hoặc nhầm chữ nền phim. Độ tin cậy OCR không đảm bảo đúng nội dung. Chưa xác minh tốc độ và chất lượng model thật sau bản tối ưu trên Windows, chưa dùng GPU, chưa tích hợp OCR vào UI, chưa kết hợp Whisper tự động hoặc xác định vùng che động. Không thay đổi môi trường AI hiện có.
+Giới hạn: `--seconds 0` hỗ trợ toàn bộ video; mặc định CLI thử 90 giây. Chế độ nhanh có thể bỏ sót thay đổi chữ nhỏ, câu ngắn, chữ ngoài ROI hoặc nhầm chữ nền phim. Độ tin cậy OCR không bảo đảm đúng nội dung. Vùng che là dải đen cố định đề xuất từ ROI; chưa xóa chữ bằng inpainting. Không có giới hạn 300 giây, nhưng thời gian và tài nguyên phụ thuộc phim.
 
 ## 3. Phim dài hơn một giờ
 
@@ -124,23 +150,29 @@ Không có giới hạn 60 phút do ứng dụng đặt ra. Mặc định chia �
 | 2 giờ | 24 |
 | 4 giờ | 48 |
 
-Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, độ phân giải, tốc độ tải và dung lượng đĩa. Chưa có benchmark trên máy của bạn. Nên dành khoảng 15–30 GB trống lúc bắt đầu, nhiều hơn với phim 1080p dài hoặc nhiều revision. Nếu chỉ xem phim, MKV/SRT thường tiết kiệm thời gian hơn MP4.
+Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, độ phân giải, tốc độ tải và dung lượng đĩa. Mẫu CPU trước bản 2.1: 60 giây phim trong 76,9 giây; không ngoại suy thành tốc độ GPU hoặc cam kết thời gian toàn phim. Nên dành khoảng 15–30 GB trống lúc bắt đầu, nhiều hơn với phim 1080p dài hoặc nhiều revision. Nếu chỉ xem phim, MKV/SRT thường tiết kiệm thời gian hơn MP4.
 
 ## 4. Thiết lập nâng cao
 
 - Whisper: `small` CPU mặc định; `medium` hoặc `large-v3` có thể tăng chất lượng nhưng cần nhiều RAM/VRAM và thời gian. CUDA cần driver NVIDIA và các thư viện tương thích CTranslate2 (CUDA 12 cuBLAS, cuDNN 9 theo tài liệu Faster Whisper); GPU không bắt buộc. PyTorch CUDA cho NLLB là cấu hình riêng. Kiểm tra môi trường chỉ xác nhận thư viện/chương trình có mặt, không chứng minh CUDA hoạt động; chạy smoke test `--device cuda` để xác nhận.
 - `audio_track=0` mặc định nhận diện luồng âm thanh đầu. Chọn track khác nếu có nhiều ngôn ngữ. Video xuất giữ các luồng audio; MKV sẽ giữ codec nguồn nếu tương thích.
-- Chọn SRT tiếng Trung UTF-8 nếu đã có: bỏ qua Whisper, dịch theo timeline SRT. Nguồn SRT chỉ dành cho một video, không phải cả thư mục. Chú ý SRT sai hoặc vượt quá thời lượng sẽ báo lỗi.
+- Chọn SRT tiếng Trung UTF-8 nếu đã có: bỏ qua cả Whisper và OCR, dịch theo timeline SRT (có thể gộp câu nếu bật). Nguồn SRT chỉ dành cho một video, không phải cả thư mục. Chú ý SRT sai hoặc vượt quá thời lượng sẽ báo lỗi.
 - Ollama cần chạy trên `127.0.0.1:11434`, model cục bộ được tải trước. Chế độ `auto`, `modern`, `historical` định hướng cách xưng hô. Thay ghi chú phim tạo revision Ollama riêng nhưng giữ cache nhận diện. Bộ dịch xác minh đủ ID, thử lại và chia nhỏ batch nếu JSON không hợp lệ. Không dùng tên model cloud.
 - Từ điển mẫu dành cho phim 转移体感: `names` dùng trong prompt Ollama; `replace_vi` là thay cụm từ kết quả cho cả hai bộ dịch. NLLB không đảm bảo giữ đúng mọi tên gốc. Chỉnh trong giao diện rồi dịch lại; bản dịch cũ vẫn được giữ. Không áp đặt từ điển phim này cho phim khác nếu không phù hợp.
-- Cỡ chữ dùng hệ quy chiếu 720 dòng, tự điều chỉnh theo tỷ lệ phim ngang/dọc. Rà lại dải che chữ bằng Xem khung hình. QC cảnh báo chữ Hán còn sót, đọc nhanh, quá dài, quá ngắn, chồng thời gian và vượt thời lượng; không tự sửa hoặc đảm bảo đúng ngữ nghĩa.
+- Cỡ chữ dùng hệ quy chiếu 720 dòng, tự điều chỉnh theo tỷ lệ phim ngang/dọc. Rà lại dải che chữ bằng Xem khung hình. QC cảnh báo chữ Hán còn sót, đọc nhanh, quá dài, quá ngắn, chồng thời gian và vượt thời lượng; Ollama có thể kiểm định/sửa với auto hoặc full; không bảo đảm đúng ngữ nghĩa.
 
 ## 5. Dữ liệu và cấu trúc
 
 ```text
 app.py                  Giao diện desktop
 engine.py               Nhận diện, dịch, lưu trạng thái, FFmpeg, QC
-ocr_subtitles.py        Thử OCR clip ngắn và xuất SRT tiếng Trung
+ocr_subtitles.py        OCR clip hoặc toàn phim, checkpoint và SRT tiếng Trung
+subtitle_pipeline.py    Hợp nhất nguồn, gộp câu, kiểm định
+ocr_runtime.py          Cấu hình OCR CPU/CUDA, xác minh provider
+setup_ocr_gpu.bat       Cài môi trường GPU riêng và chạy probe
+requirements-ocr-gpu.txt Thư viện OCR GPU tùy chọn
+check_ocr_gpu.py        Probe detector và recognizer CUDA thật
+test_pipeline.py        Kiểm thử hybrid, gộp câu, sửa bản dịch, GPU guard
 requirements-ocr.txt    Thư viện OCR tùy chọn
 test_ocr.py             Kiểm thử timeline OCR và lấy mẫu FFmpeg
 check_audio_decode.py   Kiểm tra giải mã WAV thật, không tải mô hình
@@ -159,7 +191,7 @@ Mặc định dự án lưu tại `~/VietsubStudio/output`. Mỗi video có thư
 
 ## 6. Kiểm thử và nguồn tham khảo
 
-Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
+Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
 
 Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự án bên ngoài:
 - [Faster Whisper](https://github.com/SYSTRAN/faster-whisper): VAD, CUDA, INT8.
@@ -183,10 +215,9 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
 | 2.0.0 RC — nâng cấp ngữ cảnh và vùng che | Bối cảnh phim, 12 câu trước/sau và bản dịch trước, thử dịch 12 câu, dịch lại dùng cache, chỉnh dải che và xem trước trong hộp thoại xuất MP4. | 29/29 test Linux đạt; kiểm tra pixel FFmpeg đạt; chưa chạy Ollama thật và UI mới trên Windows. |
 | 2.0.0 RC — OCR thử nghiệm | Thêm CLI trích SRT từ clip ngắn bằng RapidOCR, gộp mẫu lặp và hiển thị tiến trình. Không thay đổi pipeline ASR/dịch hiện có. | 6/6 test OCR mới đạt trên Linux; người dùng đã thử OCR trên 5 khung hình; chưa chạy OCR toàn clip thật. |
-
 | 2.0.0 RC — OCR nhanh | Vùng chữ hẹp, tối ưu luồng CPU, Recognition Only có fallback, tái sử dụng mẫu ổn định, checkpoint và ETA. | 13/13 test OCR trên Linux đạt; kiểm tra hình dạng chữ trên 5 ảnh mẫu đạt; chưa benchmark RapidOCR thật trên Windows. |
-
 | 2.0.0 RC — sửa tương thích OCR | Thay phép hình thái và thành phần liên thông bằng NumPy, dữ liệu kiểm thử pixel cố định, kiểm tra biên và vùng mơ hồ. Đổi nhận dạng phiên bản checkpoint. | 15/15 test OCR Linux đạt; bản cũ có 3 lỗi trong 42 test trên Windows; cần chạy lại 44 test trên Windows. |
+| 2.1.0 RC1 — pipeline tích hợp | OCR toàn phim, hybrid Whisper, smart/AI grouping, kiểm định/sửa, UI OCR, GPU OCR riêng và NVENC auto. | 62/62 test Linux đạt; 36 → 17 đoạn trên SRT người dùng; chờ test model thật Windows/GPU. |
 
 ## 9. Quy định cập nhật tài liệu
 

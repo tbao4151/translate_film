@@ -52,6 +52,21 @@ class UI(unittest.TestCase):
         while not any(getattr(w,'image',None) for w in walk(d)) and time.monotonic()<deadline: a.update(); time.sleep(.03)
         self.assertTrue(any(getattr(w,'image',None) for w in walk(d))); a.tk.call(d.protocol('WM_DELETE_WINDOW')); a.update()
         self.assertFalse(d.winfo_exists())
+    def test_hybrid_preset_and_ocr_preview(self):
+        import tkinter as tk
+        a=self.app; a.source.set(str(self.video)); a.preset.set('OCR + Whisper · Ollama'); a.apply_preset()
+        s=a.settings(); self.assertEqual((s.source_mode,s.grouping,s.review_mode,s.ocr_device),('hybrid','smart','auto','auto'))
+        self.assertEqual(s.source_srt,''); a.v['cover_bottom'].set('0'); a.apply_ocr_mask(); self.assertEqual(a.v['cover_bottom'].get(),'16')
+        a.show('settings'); a.show_ocr_preview(); a.update()
+        d=next(x for x in a.winfo_children() if isinstance(x,tk.Toplevel)); self.assertEqual(d.title(),'Xem vùng OCR')
+        def walk(w):
+            yield w
+            for child in w.winfo_children(): yield from walk(child)
+        deadline=time.monotonic()+8
+        while not any(getattr(w,'image',None) for w in walk(d)) and time.monotonic()<deadline: a.update(); time.sleep(.03)
+        self.assertTrue(any(getattr(w,'image',None) for w in walk(d)))
+        a.tk.call(d.protocol('WM_DELETE_WINDOW')); a.update(); self.assertFalse(d.winfo_exists())
+        a.preset.set('Cân bằng · NLLB'); a.apply_preset(); self.assertEqual(a.settings().source_mode,'whisper')
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)

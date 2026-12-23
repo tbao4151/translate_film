@@ -15,6 +15,21 @@ from ocr_subtitles import (Cue, Hit, FastScanner, binary_box, component_boxes, c
 
 
 class OCRTimeline(unittest.TestCase):
+    def test_full_length_cli_preserves_hour_timestamp(self):
+        from unittest.mock import patch
+        import ocr_subtitles as o
+        duration=3665
+        def scan(frames, scanner, hits, cp, identity, fps, actual, stop_file):
+            self.assertEqual(actual,duration)
+            self.assertEqual(fps,2)
+            hits.extend([Hit('开始',.99)]*2+[None]*(duration*fps-4)+[Hit('结束',.99)]*2)
+        with tempfile.TemporaryDirectory() as td:
+            video=Path(td)/'long.mp4'; video.touch(); output=Path(td)/'long.srt'
+            with patch('sys.argv',['ocr_subtitles.py',str(video),'--seconds','0','--fps','2','--output',str(output)]), patch.object(o,'video_info',return_value=(1280,720,duration)), patch.object(o,'sampled_frames',return_value=(x for x in ())), patch.object(o,'scan_frames',side_effect=scan), patch('ocr_runtime.build_ocr',return_value=object()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(o.main(),0)
+            self.assertIn('01:01:04,000 --> 01:01:05,000',output.read_text(encoding='utf-8'))
+            self.assertFalse(o.checkpoint_path(output).exists())
+
     def test_read_hit(self):
         result = SimpleNamespace(txts=['少爷！', 'watermark', '休克'], scores=[.99, .98, .5])
         self.assertEqual(read_hit(result), Hit('少爷!', .99))

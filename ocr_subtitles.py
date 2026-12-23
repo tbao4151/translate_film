@@ -1,4 +1,4 @@
-"""Experimental local OCR-to-SRT pilot for a short, hard-subbed Mandarin video."""
+"""Local OCR-to-SRT worker for hard-subbed Mandarin films; resumable long scans."""
 from __future__ import annotations
 
 import argparse
@@ -369,7 +369,7 @@ class FastScanner:
             result = self.ocr(candidate.image, use_det=False, use_cls=False, use_rec=True)
             # Prefer a single high-confidence line. Full detection handles other cases.
             texts = getattr(result, 'txts', None)
-            if texts is not None and len(texts) == 1:
+            if texts is not None and (isinstance(texts,str) or len(texts) == 1):
                 hit = read_hit(result, max(.90, self.min_score))
                 if hit is not None:
                     accepted_line = candidate
@@ -420,7 +420,7 @@ def load_checkpoint(path, identity, max_samples):
         raise RuntimeError(f'Cannot resume checkpoint: {exc}. Use the original settings, a new output, or --restart.') from exc
 
 
-def scan_frames(frames, scanner, hits, cp, identity, fps, duration):
+def scan_frames(frames, scanner, hits, cp, identity, fps, duration, stop_file=None):
     """Replay cheap decoded frames on resume; only new samples call OCR."""
     saved = len(hits)
     started = last = last_save = time.monotonic()
@@ -428,11 +428,13 @@ def scan_frames(frames, scanner, hits, cp, identity, fps, duration):
     try:
         for index, frame in enumerate(frames):
             scanned = index + 1
+            if stop_file is not None and stop_file.exists():
+                raise KeyboardInterrupt()
             if index < saved:
                 continue
             hits.append(scanner.scan(frame, index))
             now = time.monotonic()
-            if len(hits) % 20 == 0 or now - last_save >= 15:
+            if len(hits) % 100 == 0 or now - last_save >= 10:
                 save_checkpoint(cp, identity, hits, scanner.stats)
                 last_save = now
             if len(hits) == saved + 1 or now - last >= 5:
@@ -453,9 +455,9 @@ def scan_frames(frames, scanner, hits, cp, identity, fps, duration):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('video', type=Path, help='Local video; first seconds only')
+    p.add_argument('video', type=Path, help='Local video')
     p.add_argument('--output', type=Path, required=True, help='Output Chinese SRT (UTF-8)')
-    p.add_argument('--seconds', type=int, default=90, help='Pilot length, 1-300 seconds')
+    p.add_argument('--seconds', type=int, default=90, help='Seconds from start; 0 scans the entire video')
     p.add_argument('--fps', type=int, choices=(2, 3, 4, 5, 6), default=4)
     p.add_argument('--profile', choices=('fast', 'full'), default='fast', help='Fast centered white single-line subtitles or full detector')
     p.add_argument('--bottom', type=int, help='Crop height percent (fast 14, full 25)')
@@ -466,6 +468,9 @@ def main():
     p.add_argument('--refresh-seconds', type=float, default=2, help='Force OCR again after this interval in fast mode')
     p.add_argument('--min-score', type=float, default=0.75)
     p.add_argument('--min-hits', type=int, choices=(1, 2, 3), default=2)
+    p.add_argument('--device', choices=('cpu','cuda'), default='cpu')
+    p.add_argument('--allow-empty', action='store_true', help='Write empty SRT when no text is detected (hybrid mode)')
+    p.add_argument('--stop-file', type=Path, help=argparse.SUPPRESS)
     p.add_argument('--overwrite', action='store_true', help='Allow replacing the specified SRT')
     p.add_argument('--restart', action='store_true', help='Discard only this output checkpoint and start again')
     a = p.parse_args()
@@ -481,17 +486,18 @@ def main():
     offset = a.bottom_offset if a.bottom_offset is not None else (2 if fast else 0)
     center = a.center_width if a.center_width is not None else (80 if fast else 100)
     max_width = a.max_width if a.max_width is not None else (1024 if fast else 0)
-    if not (1 <= a.seconds <= 300 and 0 <= a.min_score <= 1 and 1 <= a.threads <= 16 and
+    if not (a.seconds >= 0 and 0 <= a.min_score <= 1 and 1 <= a.threads <= 16 and
             .5 <= a.refresh_seconds <= 5 and (max_width == 0 or 320 <= max_width <= 4096)):
         p.error('Invalid pilot length, confidence, threads, refresh or resize')
     width, height, duration = video_info(video)
-    duration = min(duration, a.seconds)
+    if a.seconds: duration = min(duration, a.seconds)
     crop = crop_geometry(width, height, bottom, center, offset)
     stat = video.stat()
     identity = {'algorithm': 'portable-mask-v2', 'video': str(video), 'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns,
                 'duration': duration, 'fps': a.fps, 'profile': a.profile, 'crop': list(crop),
                 'max_width': max_width, 'threads': a.threads, 'refresh': a.refresh_seconds,
                 'min_score': a.min_score, 'min_hits': a.min_hits}
+    if a.device=='cuda': identity['device']='cuda'
     cp = checkpoint_path(output)
     if a.restart:
         cp.unlink(missing_ok=True)
@@ -499,24 +505,21 @@ def main():
     print(f'OCR pilot: {duration:.2f}s, {a.fps} fps, profile={a.profile}, crop={crop}, threads={a.threads}', flush=True)
     if hits:
         print(f'Resuming {len(hits)} saved samples ({len(hits) / a.fps:.2f}s).', flush=True)
-    print('Loading RapidOCR (CPU)...', flush=True)
+    print(f'Loading RapidOCR ({a.device})...', flush=True)
     try:
-        import cv2
-        from rapidocr import RapidOCR
+        from ocr_runtime import build_ocr
+        ocr=build_ocr(a.threads,a.device)
     except ImportError as exc:
-        raise RuntimeError('Install optional OCR packages: pip install -r requirements-ocr.txt') from exc
-    cv2.setNumThreads(1)
-    ocr = RapidOCR(params={'Global.use_cls': False,
-                          'EngineConfig.onnxruntime.intra_op_num_threads': a.threads,
-                          'EngineConfig.onnxruntime.inter_op_num_threads': 1})
+        raise RuntimeError('Install OCR packages: requirements-ocr.txt or setup_ocr_gpu.bat') from exc
     scanner = FastScanner(ocr, a.fps, a.min_score, a.refresh_seconds, fast)
     scanner.stats.update(stats)
     print('Scanning frames...', flush=True)
     start = time.monotonic()
     with closing(sampled_frames(video, width, height, duration, a.fps, bottom, center, offset, max_width)) as frames:
-        scan_frames(frames, scanner, hits, cp, identity, a.fps, duration)
+        scan_frames(frames, scanner, hits, cp, identity, a.fps, duration, a.stop_file)
+    if len(hits)<max(1,math.floor(duration*a.fps)-1): raise RuntimeError("Decoded video ended early; checkpoint retained")
     cues = group_hits(hits, a.fps, duration, a.min_hits)
-    if not cues:
+    if not cues and not a.allow_empty:
         raise RuntimeError('No stable Chinese subtitles found; try full profile or --min-hits 1 with a new output')
     atomic_write(output, srt_text(cues))
     cp.unlink(missing_ok=True)

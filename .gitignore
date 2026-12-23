@@ -13,3 +13,5 @@ preferences.json
 *.wav
 .env
 *.ocr-checkpoint.json
+
+.venv-ocr-gpu/
