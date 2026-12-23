@@ -61,6 +61,13 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Chạy quy tắc smart grouping trên file SRT người dùng đã cung cấp: 36 cue → 17 nhóm, kiểm tra ID liền nhau và mốc đầu/cuối. Đã bổ sung rào chắn cho lượt thoại ngắn và dấu hiệu đổi người nói như lời gọi, câu trả lời. Không tải file của người dùng lên GitHub, không khẳng định nhóm hoàn toàn đúng người nói.
 - Chưa chạy OCR/Whisper/Qwen thật cho toàn phim với pipeline mới, chưa chạy probe CUDA/NVENC trên RTX 3050, chưa xác minh tải YouTube thật hoặc bản 2.1 trên Windows. Phần GPU cài riêng; nếu thiếu DLL/VRAM, auto fallback CPU. Không thay đổi môi trường AI của người dùng. Chưa chạy check_audio_decode.py trong môi trường Linux vì không có bộ PyAV/Faster Whisper thật. Cần chạy test.bat và clip thử trên Windows; test GPU bằng setup_ocr_gpu.bat trước khi chọn cuda.
 
+## Sửa timeout Ollama trên phim dài (24/12/2026)
+
+- Người dùng xác nhận bản 2.1 RC1: probe detector/recognizer CUDA với RTX 3050 trả OCRGPU123; 62/62 test Windows đạt (16,181 giây), Audio decoder OK (PyAV 18.1.1). Sau khi chạy phim dài 01:32:47,936, UI tới 57% và Ollama báo timed out sau 240 giây ở lần thử thứ hai. Traceback ở bước dịch, không phải OCR.
+- Nguyên nhân trực tiếp: timeout cứng 240 giây và nhánh chia batch chỉ hỗ trợ lỗi dữ liệu. Bản sửa giới hạn mỗi yêu cầu pipeline 4 cue, giảm xuống 2/1 và ngữ cảnh 6 cue/num_ctx 4096 khi timeout; tăng thời gian chờ câu đơn thu gọn lên 600 giây, không lặp lại ngay yêu cầu lớn đã timeout. Không đổi VERSION, SOURCE_VERSION, OLLAMA_CONTEXT_VERSION, khóa nhận diện, khóa bản dịch hay kích thước checkpoint hoàn chỉnh 16 cue. Thêm sidecar prefix vào cache hiện tại; không thay đổi các file hoàn chỉnh cũ.
+- Linux Python 3.13.5: `python -m py_compile ollama_recovery.py test_ollama_recovery.py` đạt; `python -m unittest -v test_ollama_recovery`: **10/10 đạt, 0 skip (0,014 giây)**. Dùng timeout và phản hồi giả lập, kiểm tra tự giảm kích thước, lỗi kết nối khác timeout, không retry hủy, checkpoint prefix, tiếp tục không dịch lại prefix, từ chối kết quả rỗng.
+- Thêm một bài integration test vào test_engine kiểm tra chia timeout, context nhỏ và resume prefix từ dự án; chưa chạy test đó hoặc toàn bộ bộ test sau tích hợp trong môi trường hiện tại vì không thể clone mã nguồn mới nhất (DNS GitHub bị chặn). Tổng bộ test dự kiến 73. Chưa chạy Ollama thật sau sửa; không bảo đảm hết timeout. Người dùng cần đóng ứng dụng, cập nhật, chạy test.bat, rồi tiếp tục đúng dự án và giữ cấu hình.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

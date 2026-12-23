@@ -142,6 +142,29 @@ class Integration(unittest.TestCase):
             fail[0]=False; calls.clear(); root=engine.process_video(video,s,self.job); meta=self.meta(root)
             self.assertEqual(calls[0]['lines'][0]['id'],16); self.assertEqual(calls[0]['previous_translations'][-1]['id'],15); self.assertEqual(calls[0]['previous_translations'][-1]['vi'],'Câu dịch')
             engine.process_video(video,dataclasses.replace(s,film_context='Khác'),self.job); self.assertNotEqual(meta['translation_id'],self.meta(root)['translation_id']); self.assertEqual(len(list(root.glob('.cache/asr_*/all.json'))),1)
+    def test_context_timeout_resume_partial(self):
+        import io
+        video=self.make_video(duration=24,size='160x90',fps=2,audio=False)
+        source=self.source_srt([engine.Cue(i,i+.4,'你好') for i in range(20)])
+        s=engine.Settings(str(self.out),source_srt=str(source),translator='ollama')
+        calls=[]; fail=[True]
+        def fake(req,timeout):
+            payload=json.loads(req.data)
+            request=json.loads(payload['messages'][1]['content']); ids=[x['id'] for x in request['lines']]
+            calls.append((ids,timeout,payload['options']['num_ctx'],request['previous_translations']))
+            if fail[0] and len(ids)>2: raise TimeoutError('timed out')
+            if fail[0] and ids[0]>=4: raise OSError('test disconnect')
+            return io.BytesIO(json.dumps({'message':{'content':json.dumps({'translations':[{'id':i,'vi':'Câu dịch'} for i in ids]})}}).encode())
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            with self.assertRaises(RuntimeError): engine.process_video(video,s,self.job)
+            partials=list(self.out.glob('*/.cache/translation_*/0000000.partial.json'))
+            self.assertEqual(len(partials),1); self.assertEqual(engine.load_json(partials[0]),['Câu dịch']*4)
+            self.assertEqual(calls[0][0],[0,1,2,3]); self.assertEqual(calls[1][0],[0,1]); self.assertEqual(calls[1][2],4096)
+            fail[0]=False; calls.clear(); root=engine.process_video(video,s,self.job)
+            self.assertEqual(calls[0][0],[4,5,6,7]); self.assertEqual(calls[0][3][-1]['id'],3)
+            self.assertFalse(partials[0].exists())
+            self.assertEqual(len(engine.read_srt(self.meta(root)['vi'])),20)
+            self.assertEqual(len(list(root.glob('.cache/asr_*/all.json'))),1)
     def test_mask_pixels_and_preview(self):
         # Real FFmpeg: bright source with burned-in white rectangle in bottom 10%.
         video=self.d/'burned.mp4'; self.job.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=5:d=2','-vf','drawbox=x=60:y=160:w=200:h=10:color=white:t=fill','-c:v','libx264','-pix_fmt','yuv420p',video],quiet=True)
