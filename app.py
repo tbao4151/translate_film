@@ -1,0 +1,392 @@
+"""Vietsub Studio 2 — native desktop workspace. No GUI dependency besides Tk."""
+from __future__ import annotations
+import base64, bisect, dataclasses, os, queue, subprocess, sys, threading, time, traceback
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+import engine
+
+HERE=Path(__file__).resolve().parent
+DATA=Path(os.environ.get('VIETSUB_DATA',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'VietsubStudio')))
+DEFAULT_URL='https://www.youtube.com/watch?v=XeRUKsAiDS4'
+BG='#10141d'; PANEL='#171e2b'; INPUT='#202a3a'; BORDER='#303c4f'; FG='#e5eaf2'; MUTED='#a2afc2'; ACCENT='#3d70df'; BLUE='#9fb9ff'; GREEN='#7bd5b0'; WARN='#f2c078'
+FONT='Segoe UI' if sys.platform=='win32' else 'DejaVu Sans'
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__(); self.title('Vietsub Studio 2.0'); self.geometry('1260x840'); self.minsize(1040,720); self.configure(bg=BG)
+        self.events=queue.Queue(); self.worker=None; self.stop=threading.Event(); self.project=None; self.cues=[]; self.zh=[]; self.zh_times=[]; self.active_srt=None; self.selected=None; self.dirty=False; self.preview_generation=0; self.preview_image=None; self.loading=False
+        self.v={}; self.source=tk.StringVar(value=DEFAULT_URL); self.status=tk.StringVar(value='Sẵn sàng'); self.percent=tk.DoubleVar(); self.progress_label=tk.StringVar(value='0%'); self.info=tk.StringVar(value='Chọn nguồn phim để bắt đầu.'); self.project_label=tk.StringVar(value='Chưa mở dự án'); self.qc_label=tk.StringVar(value='Chưa có phụ đề'); self.search=tk.StringVar(); self.only_issues=tk.BooleanVar(); self.from_time=tk.StringVar(); self.to_time=tk.StringVar(); self.preset=tk.StringVar(value='Cân bằng · NLLB'); self.display_mode=tk.StringVar(value='SRT / ASS — kiểm tra trước'); self.pages={}; self.nav={}; self.active_page=''; self.busy_buttons=[]; self.list_items={}; self.started_at=0.; self.progress=0.
+        defaults=dataclasses.asdict(engine.Settings(output=str(Path.home()/'VietsubStudio'/'output'),glossary=str(HERE/'glossary.json')))
+        for k,val in defaults.items(): self.v[k]=tk.BooleanVar(value=val) if isinstance(val,bool) else tk.StringVar(value=str(val))
+        self.restore(); self.preset.set('Tùy chỉnh' if self.v['translator'].get()!='nllb' or self.v['whisper_device'].get()!='cpu' or self.v['whisper_model'].get()!='small' else 'Cân bằng · NLLB'); self.style_ui(); self.build(); self.show('new'); self.poll_id=self.after(100,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+    def style_ui(self):
+        s=ttk.Style(self); s.theme_use('clam'); self.option_add('*TCombobox*Listbox.background',INPUT); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground',ACCENT); self.option_add('*TCombobox*Listbox.font',(FONT,10))
+        s.configure('.',font=(FONT,10),background=BG,foreground=FG,bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER,fieldbackground=INPUT,troughcolor=INPUT,focuscolor=BLUE)
+        s.configure('TFrame',background=BG); s.configure('Card.TFrame',background=PANEL); s.configure('Side.TFrame',background=PANEL)
+        s.configure('TLabel',background=BG,foreground=FG); s.configure('Card.TLabel',background=PANEL,foreground=FG); s.configure('Muted.TLabel',background=BG,foreground=MUTED); s.configure('CardMuted.TLabel',background=PANEL,foreground=MUTED); s.configure('Heading.TLabel',font=(FONT,21,'bold'),foreground=FG); s.configure('Subheading.TLabel',font=(FONT,12,'bold'),background=PANEL); s.configure('Brand.TLabel',font=(FONT,17,'bold'),background=PANEL,foreground=FG)
+        s.configure('TButton',padding=(13,9),background=INPUT,foreground=FG,borderwidth=1,relief='flat'); s.map('TButton',background=[('active','#2c3950'),('disabled',PANEL)],foreground=[('disabled','#68778e')]); s.configure('Primary.TButton',background=ACCENT,foreground='white',borderwidth=0,font=(FONT,10,'bold')); s.map('Primary.TButton',background=[('active','#507fe7'),('disabled','#293955')]); s.configure('Nav.TButton',background=PANEL,anchor='w',padding=(12,12),borderwidth=0); s.configure('ActiveNav.TButton',background='#293c5d',anchor='w',padding=(12,12),borderwidth=0,foreground='#dce7ff',font=(FONT,10,'bold'))
+        s.configure('TEntry',padding=8,insertcolor=FG,fieldbackground=INPUT); s.configure('TCombobox',padding=6,fieldbackground=INPUT,background=INPUT,arrowcolor=FG); s.map('TCombobox',fieldbackground=[('readonly',INPUT)],foreground=[('readonly',FG)],selectbackground=[('readonly',INPUT)],selectforeground=[('readonly',FG)])
+        s.configure('TCheckbutton',background=PANEL,foreground=FG,indicatorbackground=INPUT); s.map('TCheckbutton',background=[('active',PANEL)],indicatorbackground=[('selected',ACCENT)])
+        s.configure('Treeview',background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=34,borderwidth=0); s.configure('Treeview.Heading',font=(FONT,10,'bold'),background=INPUT,foreground=MUTED,padding=(8,8)); s.map('Treeview',background=[('selected','#304b77')],foreground=[('selected','white')]); s.configure('Vertical.TScrollbar',background=BORDER,troughcolor=BG,arrowcolor=MUTED,bordercolor=BG,lightcolor=BORDER,darkcolor=BORDER); s.map('Vertical.TScrollbar',background=[('active','#46536a')]); s.configure('Horizontal.TProgressbar',background=ACCENT,troughcolor=INPUT,borderwidth=0,thickness=6)
+    def restore(self):
+        try:
+            d=engine.load_json(DATA/'preferences.json'); self.source.set(d.get('source',''))
+            for k,val in d.get('settings',{}).items():
+                if k in self.v and k!='allow_youtube': self.v[k].set(val)
+        except (OSError,ValueError,TypeError): pass
+        self.v['allow_youtube'].set(False)
+    def save_preferences(self):
+        d=dataclasses.asdict(self.settings()); d['allow_youtube']=False; engine.save_json(DATA/'preferences.json',{'source':self.source.get(),'settings':d})
+    def settings(self):
+        vals={k:v.get() for k,v in self.v.items()}
+        for k in ('chunk_minutes','font_size','cover_bottom','crf','audio_track','youtube_quality','margin'): vals[k]=int(vals[k])
+        s=engine.Settings(**vals); s.validate(); return s
+    def label(self,p,text='',style='TLabel',**kw): return ttk.Label(p,text=text,style=style,**kw)
+    def button(self,p,text,cmd,primary=False,**kw): return ttk.Button(p,text=text,command=cmd,style='Primary.TButton' if primary else 'TButton',**kw)
+    def card(self,p): return ttk.Frame(p,style='Card.TFrame',padding=16)
+    def text_box(self,p,height=3): return tk.Text(p,height=height,wrap='word',bg=INPUT,fg=FG,insertbackground=FG,selectbackground=ACCENT,relief='flat',padx=10,pady=8,font=(FONT,10),undo=True)
+    def build(self):
+        body=ttk.Frame(self); body.pack(fill='both',expand=True,side='top'); side=ttk.Frame(body,style='Side.TFrame',width=218,padding=(16,22)); side.pack(side='left',fill='y'); side.pack_propagate(False)
+        self.label(side,'VIETSUB',style='Brand.TLabel').pack(anchor='w'); self.label(side,'STUDIO  /  2.0',style='CardMuted.TLabel').pack(anchor='w',pady=(0,28))
+        for key,name in [('new','01  Tạo phụ đề'),('projects','02  Thư viện dự án'),('editor','03  Biên tập phụ đề'),('settings','04  Cài đặt nâng cao'),('log','05  Nhật ký / kiểm tra')]:
+            btn=ttk.Button(side,text=name,style='Nav.TButton',command=lambda k=key:self.show(k)); btn.pack(fill='x',pady=3); self.nav[key]=btn
+        self.label(side,'NGÔN NGỮ',style='CardMuted.TLabel').pack(anchor='w',pady=(35,6)); self.label(side,'Tiếng Trung  →  Tiếng Việt',style='Card.TLabel',wraplength=180).pack(anchor='w')
+        self.label(side,'Xử lý trên thiết bị\nKhông cần API trả phí',style='CardMuted.TLabel',wraplength=180,justify='left').pack(side='bottom',anchor='w')
+        main=ttk.Frame(body,padding=(24,20,24,14)); main.pack(side='left',fill='both',expand=True)
+        for key in self.nav: self.pages[key]=ttk.Frame(main)
+        self.build_new(self.scroll_content(self.pages['new'])); self.build_projects(self.pages['projects']); self.build_editor(self.pages['editor']); self.build_settings(self.scroll_content(self.pages['settings'])); self.build_log(self.pages['log'])
+        foot=ttk.Frame(self,padding=(22,9,22,13)); foot.pack(fill='x',side='bottom',before=body); top=ttk.Frame(foot); top.pack(fill='x'); ttk.Label(top,textvariable=self.status,style='Muted.TLabel',wraplength=810).pack(side='left',fill='x',expand=True); self.cancel=self.button(top,'Dừng và lưu tiến trình',self.cancel_job,state='disabled'); self.cancel.pack(side='right'); ttk.Label(top,textvariable=self.progress_label,style='Muted.TLabel').pack(side='right',padx=12); ttk.Progressbar(foot,variable=self.percent,maximum=100).pack(fill='x',pady=(7,0))
+    def scroll_content(self,parent,card=False):
+        canvas=tk.Canvas(parent,bg=PANEL if card else BG,highlightthickness=0,borderwidth=0); scroll=ttk.Scrollbar(parent,orient='vertical',command=canvas.yview); canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True); content=ttk.Frame(canvas,style='Card.TFrame' if card else 'TFrame'); w=canvas.create_window((0,0),window=content,anchor='nw'); content.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all'))); canvas.bind('<Configure>',lambda e:canvas.itemconfigure(w,width=e.width));
+        def wheel(event):
+            if str(event.widget).startswith(str(parent)):
+                canvas.yview_scroll(-1 if getattr(event,'num',0)==4 or getattr(event,'delta',0)>0 else 1,'units')
+        self.bind_all('<MouseWheel>',wheel,add='+'); self.bind_all('<Button-4>',wheel,add='+'); self.bind_all('<Button-5>',wheel,add='+'); return content
+    def header(self,p,title,desc): self.label(p,title,'Heading.TLabel').pack(anchor='w'); self.label(p,desc,'Muted.TLabel',wraplength=860).pack(anchor='w',pady=(5,16))
+    def show(self,key):
+        if self.active_page: self.pages[self.active_page].pack_forget(); self.nav[self.active_page].configure(style='Nav.TButton')
+        self.active_page=key; self.nav[key].configure(style='ActiveNav.TButton'); self.pages[key].pack(fill='both',expand=True)
+        if key=='projects': self.refresh_projects()
+    def build_new(self,p):
+        self.header(p,'Tạo phụ đề tiếng Việt','Nhập phim tiếng Trung. Tạo phụ đề tự động, rà soát và xuất video.')
+        c=self.card(p); c.pack(fill='x',pady=(0,12)); self.label(c,'01   Nguồn phim','Subheading.TLabel').pack(anchor='w'); self.label(c,'Link YouTube được phép tải, hoặc video / thư mục trên máy.','CardMuted.TLabel').pack(anchor='w',pady=(4,9))
+        ttk.Entry(c,textvariable=self.source).pack(fill='x'); r=ttk.Frame(c,style='Card.TFrame'); r.pack(fill='x',pady=(8,4)); self.button(r,'Chọn video',self.pick_video).pack(side='left'); self.button(r,'Chọn thư mục',lambda:self.pick_dir(self.source)).pack(side='left',padx=6); self.button(r,'Dán link',self.paste).pack(side='left'); self.button(r,'Thông tin nguồn',self.inspect_source).pack(side='right')
+        ttk.Checkbutton(c,text='Tôi có quyền tải và xử lý video YouTube này.',variable=self.v['allow_youtube']).pack(anchor='w',pady=(3,4)); ttk.Label(c,textvariable=self.info,style='CardMuted.TLabel',wraplength=820).pack(anchor='w')
+        r=ttk.Frame(p); r.pack(fill='x',pady=(0,12)); c=self.card(r); c.pack(side='left',fill='both',expand=True,padx=(0,6)); d=self.card(r); d.pack(side='left',fill='both',expand=True,padx=(6,0)); self.label(c,'02   Chế độ dịch','Subheading.TLabel').pack(anchor='w'); self.label(c,'Chọn cấu hình phù hợp với máy.','CardMuted.TLabel').pack(anchor='w',pady=(5,10)); combo=ttk.Combobox(c,textvariable=self.preset,values=('Cân bằng · NLLB','Ngữ cảnh · Ollama','Tùy chỉnh'),state='readonly'); combo.pack(fill='x'); combo.bind('<<ComboboxSelected>>',self.apply_preset); self.label(c,'Cân bằng: CPU, dễ cài đặt.\nNgữ cảnh: dùng model Ollama cục bộ.','CardMuted.TLabel',wraplength=380).pack(anchor='w',pady=(9,0))
+        self.label(d,'03   Kết quả','Subheading.TLabel').pack(anchor='w'); self.label(d,'Nên kiểm tra SRT trước khi gắn chữ.','CardMuted.TLabel').pack(anchor='w',pady=(5,10)); combo=ttk.Combobox(d,textvariable=self.display_mode,values=('SRT / ASS — kiểm tra trước','MP4 — phụ đề cố định','MKV — bật / tắt phụ đề'),state='readonly'); combo.pack(fill='x'); combo.bind('<<ComboboxSelected>>',lambda _:self.v['mode'].set(('srt','hard','soft')[combo.current()])); combo.current(('srt','hard','soft').index(self.v['mode'].get()) if self.v['mode'].get() in ('srt','hard','soft') else 0); self.label(d,'MP4 mã hóa lại hình ảnh.\nMKV giữ nguyên luồng video.','CardMuted.TLabel',wraplength=380).pack(anchor='w',pady=(9,0))
+        c=self.card(p); c.pack(fill='x',pady=(0,12)); self.label(c,'Thư mục lưu dự án','Subheading.TLabel').pack(anchor='w'); r=ttk.Frame(c,style='Card.TFrame'); r.pack(fill='x',pady=(8,0)); ttk.Entry(r,textvariable=self.v['output']).pack(side='left',fill='x',expand=True); self.button(r,'Chọn',lambda:self.pick_dir(self.v['output'])).pack(side='left',padx=6); self.button(r,'Mở',self.open_output).pack(side='left')
+        r=ttk.Frame(p); r.pack(fill='x'); self.start=self.button(r,'Bắt đầu / Tiếp tục xử lý',self.start_job,True); self.start.pack(side='left'); self.busy_buttons.append(self.start); self.button(r,'Thiết lập chi tiết',lambda:self.show('settings')).pack(side='left',padx=8); self.label(p,'Mỗi đoạn nhận diện được lưu riêng. Dự án phim dài có thể tiếp tục sau khi dừng.','Muted.TLabel',wraplength=820).pack(anchor='w',pady=(12,0))
+    def apply_preset(self,event=None):
+        k=self.preset.get()
+        if k.startswith('Cân bằng'):
+            for key,val in {'whisper_model':'small','whisper_device':'cpu','translator':'nllb','translation_device':'cpu','chunk_minutes':'5'}.items(): self.v[key].set(val)
+        elif k.startswith('Ngữ cảnh'):
+            self.v['translator'].set('ollama'); self.v['ollama_model'].set('qwen2.5:7b')
+    def pick_video(self): self.pick_file(self.source,[('Video','*.mp4 *.mkv *.webm *.mov *.avi *.ts *.m4v'),('Tất cả','*.*')]); self.info.set('Chọn Thông tin nguồn để kiểm tra thời lượng.')
+    def paste(self):
+        try: self.source.set(self.clipboard_get().strip()); self.info.set('Đã nhập nguồn.')
+        except tk.TclError: pass
+    def pick_file(self,var,types):
+        p=filedialog.askopenfilename(filetypes=types)
+        if p: var.set(p)
+    def pick_dir(self,var):
+        p=filedialog.askdirectory()
+        if p: var.set(p)
+    def inspect_source(self):
+        if self.worker: return
+        value=self.source.get().strip()
+        if value.startswith(('http://','https://')):
+            try: self.info.set('YouTube · '+engine.youtube_id(value)+' · thời lượng được kiểm tra sau khi tải.')
+            except Exception as e: self.info.set(str(e))
+            return
+        def fn(job):
+            p=Path(value).expanduser()
+            if p.is_dir():
+                files=engine.get_inputs(value,self.settings_snapshot,job); return f'{len(files)} video trong thư mục.'
+            d=engine.probe_info(p); return f'{engine.timestamp(d["duration"])}  |  {d["width"]} × {d["height"]}  |  {d["audio_tracks"]} luồng âm thanh  |  {d["size"]/1024**2:.1f} MB'
+        try: self.settings_snapshot=self.settings(); self.launch(fn,'inspect')
+        except Exception as e: messagebox.showerror('Nguồn phim',str(e),parent=self)
+    def build_projects(self,p):
+        self.header(p,'Thư viện dự án','Mở phụ đề đã dịch hoặc khôi phục một lần xử lý chưa hoàn tất.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,10)); self.button(r,'Làm mới',self.refresh_projects).pack(side='left'); self.button(r,'Mở project.json',self.open_project).pack(side='left',padx=6); self.button(r,'Mở thư mục kết quả',self.open_output).pack(side='right')
+        self.projects=ttk.Treeview(p,columns=('video','duration','state'),show='headings',selectmode='browse'); self.projects.heading('video',text='Phim / dự án'); self.projects.heading('duration',text='Thời lượng'); self.projects.heading('state',text='Trạng thái'); self.projects.column('video',width=470,stretch=True); self.projects.column('duration',width=120,stretch=False); self.projects.column('state',width=150,stretch=False); self.projects.pack(fill='both',expand=True); self.projects.bind('<Double-1>',lambda _:self.open_selected_project(False)); r=ttk.Frame(p); r.pack(fill='x',pady=10); self.button(r,'Mở phụ đề',lambda:self.open_selected_project(False),True).pack(side='left'); self.button(r,'Tiếp tục xử lý',lambda:self.open_selected_project(True)).pack(side='left',padx=6); self.button(r,'Bản dịch cũ',self.open_revision).pack(side='left'); self.button(r,'Mở thư mục dự án',self.open_selected_folder).pack(side='right')
+    def refresh_projects(self):
+        self.projects.delete(*self.projects.get_children()); self.list_items={}
+        for i,(path,meta,pending) in enumerate(engine.list_projects(self.v['output'].get())):
+            k=str(i); self.list_items[k]=path; self.projects.insert('','end',iid=k,values=(Path(meta['video']).name,engine.timestamp(meta['duration']), 'Đang dở / có checkpoint' if pending else 'Đã có phụ đề' if meta.get('complete_subtitles') else 'Chưa hoàn tất'))
+    def selected_project(self):
+        sel=self.projects.selection(); return self.list_items.get(sel[0]) if sel else None
+    def open_selected_folder(self):
+        path=self.selected_project()
+        if path: self.open_path(path.parent)
+    def open_selected_project(self,resume):
+        p=self.selected_project()
+        if not p or self.worker: return
+        try: self.load_project(p.parent/'run.json' if resume and (p.parent/'run.json').exists() else p,resume=resume)
+        except Exception as e: messagebox.showerror('Dự án',str(e),parent=self)
+    def open_revision(self):
+        p=self.selected_project()
+        if not p or self.worker: return
+        files=sorted(p.parent.glob('revisions/*/project.json'),key=lambda f:f.stat().st_mtime,reverse=True)
+        if not files: messagebox.showinfo('Bản dịch','Không có bản dịch đã hoàn tất.',parent=self); return
+        d=tk.Toplevel(self); d.title('Lịch sử bản dịch'); d.geometry('630x420'); d.configure(bg=BG); d.transient(self); d.grab_set(); f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True); self.label(f,'Chọn bản dịch đã lưu','Heading.TLabel').pack(anchor='w',pady=(0,10)); tree=ttk.Treeview(f,columns=('date','engine','id'),show='headings',selectmode='browse')
+        for k,t,w in [('date','Thời gian',170),('engine','Bộ dịch',150),('id','Phiên bản',150)]: tree.heading(k,text=t); tree.column(k,width=w,stretch=True)
+        for i,fp in enumerate(files):
+            m=engine.load_json(fp); tree.insert('','end',iid=str(i),values=(time.strftime('%d/%m/%Y %H:%M',time.localtime(fp.stat().st_mtime)),m.get('settings',{}).get('translator',''),fp.parent.name))
+        tree.pack(fill='both',expand=True)
+        def open_():
+            sel=tree.selection()
+            if not sel: return
+            fp=files[int(sel[0])]; d.destroy()
+            try: self.load_project(fp)
+            except Exception as exc: messagebox.showerror('Bản dịch',str(exc),parent=self)
+        self.button(f,'Mở bản dịch',open_,True).pack(anchor='e',pady=10)
+    def build_editor(self,p):
+        self.header(p,'Biên tập phụ đề','Đối chiếu lời thoại, chỉnh thời gian và kiểm tra các câu cần rà soát.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); ttk.Label(r,textvariable=self.project_label,style='Muted.TLabel',wraplength=650).pack(side='left',fill='x',expand=True); self.button(r,'Mở dự án',self.open_project).pack(side='right'); self.button(r,'Mở video',self.open_video).pack(side='right',padx=6)
+        r=ttk.Frame(p,style='Card.TFrame',padding=8); r.pack(fill='x',pady=(0,8)); self.label(r,'Tìm câu',style='Card.TLabel').pack(side='left',padx=(0,6)); ttk.Entry(r,textvariable=self.search,width=20).pack(side='left',fill='x',expand=True); ttk.Checkbutton(r,text='Chỉ câu cần kiểm tra',variable=self.only_issues,command=self.refresh_rows).pack(side='left',padx=9); self.button(r,'Thay thế',self.replace_dialog).pack(side='right'); self.search.trace_add('write',lambda *_: self.refresh_rows() if self.project else None)
+        pan=ttk.Panedwindow(p,orient='horizontal'); self.editor_pan=pan; pan.pack(fill='both',expand=True); left=ttk.Frame(pan,style='Card.TFrame'); shell=ttk.Frame(pan,style='Card.TFrame',padding=8); pan.add(left,weight=1); pan.add(shell,weight=1); right=self.scroll_content(shell,card=True); pan.bind('<Configure>',lambda e:pan.sashpos(0,round(e.width*.53)) if e.width>400 else None)
+        self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='browse');
+        for k,label,w in [('no','#',42),('time','Bắt đầu',126),('vi','Tiếng Việt',225),('qc','Kiểm tra',100)]: self.tree.heading(k,text=label); self.tree.column(k,width=w,minwidth=35,stretch=k=='vi')
+        hs=ttk.Scrollbar(left,orient='horizontal',command=self.tree.xview); hs.pack(side='bottom',fill='x'); sb=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set,xscrollcommand=hs.set); sb.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('warn',foreground=WARN); self.tree.bind('<<TreeviewSelect>>',self.select_cue)
+        self.label(right,'Khung hình xem trước','Subheading.TLabel').pack(anchor='w'); pv=tk.Frame(right,bg='#080c12',height=168); pv.pack(fill='x',pady=(6,8)); pv.pack_propagate(False); self.preview_box=tk.Label(pv,bg='#080c12',fg=MUTED,text='Chọn một câu phụ đề',font=(FONT,10),height=8,anchor='center'); self.preview_box.pack(fill='both',expand=True); self.button(right,'Xem khung hình',self.preview_cue).pack(fill='x',pady=(0,8))
+        t=ttk.Frame(right,style='Card.TFrame'); t.pack(fill='x'); t.columnconfigure(1,weight=1); t.columnconfigure(3,weight=1); self.label(t,'Từ','Card.TLabel').grid(row=0,column=0,padx=(0,5)); ttk.Entry(t,textvariable=self.from_time,width=12).grid(row=0,column=1,sticky='ew'); self.label(t,'Đến','Card.TLabel').grid(row=0,column=2,padx=5); ttk.Entry(t,textvariable=self.to_time,width=12).grid(row=0,column=3,sticky='ew'); self.label(right,'Lời thoại tiếng Trung','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.orig=self.text_box(right,2); self.orig.pack(fill='x'); self.orig.configure(state='disabled'); self.label(right,'Bản dịch tiếng Việt','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.edit=self.text_box(right,3); self.edit.pack(fill='x'); self.edit.bind('<Control-Return>',lambda _:self.apply_cue()); r=ttk.Frame(right,style='Card.TFrame'); r.pack(fill='x',pady=(8,0)); self.button(r,'Áp dụng',self.apply_cue,True,width=9).pack(side='left'); self.button(r,'Câu tiếp',lambda:self.move(1),width=8).pack(side='left',padx=5); self.button(r,'Xóa',self.delete_cue,width=5).pack(side='right')
+        r=ttk.Frame(p); r.pack(fill='x',side='bottom',before=pan,pady=(8,0)); ttk.Label(r,textvariable=self.qc_label,style='Muted.TLabel').pack(side='left',fill='x',expand=True); self.button(r,'Lưu SRT',self.save_edits,width=9).pack(side='right'); self.render_button=self.button(r,'Xuất video',self.export_dialog,True,width=11); self.render_button.pack(side='right',padx=6); self.busy_buttons.append(self.render_button); self.button(r,'Thêm câu',self.add_cue,width=9).pack(side='right'); self.bind('<Control-s>',lambda _:self.save_edits() if self.active_page=='editor' else None)
+    def build_settings(self,p):
+        self.header(p,'Cài đặt nâng cao','Thiết lập nhận diện, bản dịch và cách hiển thị phụ đề.')
+        c=self.card(p); c.pack(fill='x',pady=(0,10)); self.label(c,'Nhận diện & dịch','Subheading.TLabel').grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8)); c.columnconfigure(1,weight=1); c.columnconfigure(3,weight=1)
+        def field(p,row,col,label,key,values=None):
+            self.label(p,label,'CardMuted.TLabel').grid(row=row,column=col,sticky='w',padx=(0,8),pady=5); w=ttk.Combobox(p,textvariable=self.v[key],values=values,state='readonly',width=15) if values else ttk.Entry(p,textvariable=self.v[key],width=18); w.grid(row=row,column=col+1,sticky='ew',padx=(0,12),pady=4); return w
+        field(c,1,0,'Whisper','whisper_model',('tiny','base','small','medium','large-v3','turbo')); field(c,1,2,'Thiết bị Whisper','whisper_device',('cpu','cuda')); field(c,2,0,'Đoạn (phút)','chunk_minutes',('1','3','5','10','15','20','30')); field(c,2,2,'Luồng âm thanh (0+)','audio_track'); field(c,3,0,'Bộ dịch','translator',('nllb','ollama')); field(c,3,2,'Thiết bị NLLB','translation_device',('cpu','cuda')); field(c,4,0,'Model Ollama','ollama_model'); field(c,4,2,'Bối cảnh (Ollama)','dialogue_style',('auto','modern','historical')); self.label(c,'Ollama cần chạy trên máy và tải model trước. CUDA cần CUDA 12 / cuDNN 9 phù hợp.','CardMuted.TLabel',wraplength=810).grid(row=5,column=0,columnspan=4,sticky='w',pady=(6,0))
+        c=self.card(p); c.pack(fill='x',pady=(0,10)); self.label(c,'Nguồn & từ điển','Subheading.TLabel').grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8)); c.columnconfigure(1,weight=1); c.columnconfigure(3,weight=1); self.label(c,'SRT tiếng Trung','CardMuted.TLabel').grid(row=1,column=0,sticky='w'); ttk.Entry(c,textvariable=self.v['source_srt']).grid(row=1,column=1,sticky='ew'); self.button(c,'Chọn',lambda:self.pick_file(self.v['source_srt'],[('SRT','*.srt')])).grid(row=1,column=2,padx=5); self.button(c,'Bỏ chọn',lambda:self.v['source_srt'].set('')).grid(row=1,column=3,sticky='w'); self.label(c,'Từ điển JSON','CardMuted.TLabel').grid(row=2,column=0,sticky='w',pady=5); ttk.Entry(c,textvariable=self.v['glossary']).grid(row=2,column=1,sticky='ew'); self.button(c,'Chọn',lambda:self.pick_file(self.v['glossary'],[('JSON','*.json')])).grid(row=2,column=2,padx=5); self.button(c,'Chỉnh từ điển',self.glossary_dialog).grid(row=2,column=3,sticky='w'); field(c,3,0,'YouTube (p)','youtube_quality',('480','720','1080'))
+        c=self.card(p); c.pack(fill='x',pady=(0,10)); self.label(c,'Kiểu phụ đề và xuất MP4','Subheading.TLabel').grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8)); c.columnconfigure(1,weight=1); c.columnconfigure(3,weight=1); field(c,1,0,'Cỡ chữ (18–64)','font_size'); field(c,1,2,'Cách đáy (%)','margin'); field(c,2,0,'Che chữ gốc (%)','cover_bottom'); field(c,2,2,'Encoder','encoder',('libx264','h264_nvenc')); field(c,3,0,'CRF / CQ (16–30)','crf'); self.label(c,'Che chữ gốc là dải đen, không xóa thông minh. Bản MKV không che được chữ đã gắn trên video.','CardMuted.TLabel',wraplength=810).grid(row=4,column=0,columnspan=4,sticky='w',pady=(7,0))
+        r=ttk.Frame(p); r.pack(fill='x'); self.button(r,'Lưu thiết lập',self.store_settings,True).pack(side='left'); self.button(r,'Kiểm tra môi trường',self.check_environment).pack(side='left',padx=6)
+    def build_log(self,p):
+        self.header(p,'Nhật ký & môi trường','Theo dõi tiến trình, lỗi xử lý và các thành phần đã cài đặt.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); self.button(r,'Kiểm tra môi trường',self.check_environment).pack(side='left'); self.button(r,'Sao chép nhật ký',self.copy_log).pack(side='left',padx=6); self.button(r,'Mở thư mục log',lambda:self.open_path(DATA)).pack(side='right'); self.log=self.text_box(p,18); self.log.configure(state='disabled',font=('Consolas' if sys.platform=='win32' else 'monospace',10)); self.log.pack(fill='both',expand=True)
+    def log_line(self,text):
+        line=f'[{time.strftime("%H:%M:%S")}] {text}\n'; self.log.configure(state='normal'); self.log.insert('end',line); self.log.see('end'); self.log.configure(state='disabled')
+        try:
+            DATA.mkdir(parents=True,exist_ok=True)
+            with (DATA/'studio.log').open('a',encoding='utf-8') as f: f.write(line)
+        except OSError: pass
+    def copy_log(self): self.clipboard_clear(); self.clipboard_append(self.log.get('1.0','end'))
+    def check_environment(self):
+        if self.worker: return
+        self.show('log'); self.launch(lambda j:engine.check_environment(),'environment')
+    def store_settings(self):
+        try: self.save_preferences(); self.preset.set('Tùy chỉnh'); self.status.set('Đã lưu thiết lập.')
+        except Exception as e: messagebox.showerror('Thiết lập',str(e),parent=self)
+    def glossary_dialog(self):
+        d=tk.Toplevel(self); d.title('Từ điển nhân vật'); d.geometry('660x520'); d.configure(bg=BG); d.transient(self); d.grab_set(); f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True); self.label(f,'Tên gốc → tên Việt / thay thế bản dịch',style='Heading.TLabel').pack(anchor='w'); self.label(f,'names dành cho Ollama; replace_vi dùng cả NLLB và Ollama.','Muted.TLabel',wraplength=600).pack(anchor='w',pady=8); t=self.text_box(f,18); t.pack(fill='both',expand=True)
+        try: import json; t.insert('1.0',json.dumps(engine.load_glossary(self.v['glossary'].get()),ensure_ascii=False,indent=2))
+        except Exception as e: t.insert('1.0','{"names": {}, "replace_vi": {}}'); self.status.set(str(e))
+        def save():
+            try:
+                import json; obj=json.loads(t.get('1.0','end')); target=DATA/'glossary.json'; target.parent.mkdir(parents=True,exist_ok=True)
+                for key in ('names','replace_vi'):
+                    v=obj.get(key,{})
+                    if not isinstance(v,dict) or not all(isinstance(a,str) and a and isinstance(b,str) and b for a,b in v.items()): raise ValueError('Từ điển phải gồm các cặp chuỗi không rỗng.')
+                engine.save_json(target,obj); self.v['glossary'].set(str(target)); self.save_preferences(); d.destroy(); self.status.set('Đã lưu từ điển riêng. Dịch lại để áp dụng.')
+            except Exception as e: messagebox.showerror('Từ điển',str(e),parent=d)
+        self.button(f,'Lưu từ điển riêng',save,True).pack(anchor='e',pady=8)
+    def launch(self,func,kind):
+        if self.worker: return
+        self.stop=threading.Event(); self.percent.set(0); self.progress_label.set('0%'); self.status.set('Đang xử lý...'); self.started_at=time.monotonic()
+        for b in self.busy_buttons: b.configure(state='disabled')
+        self.cancel.configure(state='normal'); self.edit.configure(state='disabled'); job=engine.Job(lambda t:self.events.put(('log',t)),lambda p,t:self.events.put(('progress',(p,t))),self.stop)
+        def run():
+            try: self.events.put(('done',(kind,func(job))))
+            except engine.Cancelled as e: self.events.put(('cancelled',str(e)))
+            except Exception as e: self.events.put(('error',(str(e),traceback.format_exc())))
+        self.worker=threading.Thread(target=run,daemon=True); self.worker.start()
+    def start_job(self):
+        if self.worker: return
+        try:
+            source=self.source.get().strip(); s=self.settings()
+            if not source: raise ValueError('Chưa chọn nguồn phim.')
+            if source.startswith(('http://','https://')):
+                engine.youtube_id(source)
+                if not s.allow_youtube: raise ValueError('Xác nhận quyền tải video YouTube trước.')
+            if not self.ensure_saved(): return
+            engine.check_tools(); self.save_preferences(); self.launch(lambda j:engine.process(source,s,j),'process'); self.show('log')
+        except Exception as e: messagebox.showerror('Không thể bắt đầu',str(e),parent=self)
+    def cancel_job(self): self.stop.set(); self.status.set('Đang dừng tại điểm an toàn...'); self.cancel.configure(state='disabled')
+    def finished(self):
+        self.worker=None; self.cancel.configure(state='disabled'); self.edit.configure(state='normal')
+        for b in self.busy_buttons: b.configure(state='normal')
+    def poll(self):
+        try:
+            for _ in range(200):
+                kind,data=self.events.get_nowait()
+                if kind=='log': self.log_line(data)
+                elif kind=='progress':
+                    p,t=data; self.percent.set(p); self.progress_label.set(f'{p:.0f}%'); self.status.set(t)
+                elif kind=='done':
+                    typ,result=data; self.finished(); self.percent.set(100); self.progress_label.set('100%'); self.status.set('Hoàn tất')
+                    try:
+                        if typ=='process' and result: self.load_project(Path(result[-1])/'project.json',force=True)
+                        elif typ=='render': self.log_line('Video: '+str(result)); self.status.set('Đã xuất video · '+str(result)); self.show('editor'); messagebox.showinfo('Hoàn tất','Đã xuất: '+str(result),parent=self)
+                        elif typ=='inspect': self.info.set(result); self.status.set('Đã kiểm tra nguồn')
+                        elif typ=='environment':
+                            for name,ok,detail in result: self.log_line(f'{name}: {"OK" if ok else "CHƯA CÓ"} — {detail}')
+                    except Exception as e: self.log_line(str(e)); messagebox.showerror('Kết quả',str(e),parent=self)
+                elif kind=='cancelled': self.finished(); self.status.set(data); self.log_line(data)
+                elif kind=='error': self.finished(); self.status.set('Có lỗi · checkpoint hoàn tất vẫn được giữ.'); self.log_line(data[1]); self.show('log'); messagebox.showerror('Lỗi xử lý',data[0][-1600:],parent=self)
+                elif kind=='preview':
+                    gen,png=data
+                    if gen==self.preview_generation:
+                        self.preview_image=tk.PhotoImage(data=base64.b64encode(png).decode('ascii')); self.preview_box.configure(image=self.preview_image,text='',height=0)
+                elif kind=='preview_error':
+                    gen,msg=data
+                    if gen==self.preview_generation: self.preview_box.configure(image='',text=msg[:250],height=8)
+        except queue.Empty: pass
+        finally: self.poll_id=self.after(100,self.poll)
+    def open_project(self):
+        if self.worker: return
+        p=filedialog.askopenfilename(title='Mở dự án',filetypes=[('Project JSON','*.json')],initialdir=self.v['output'].get())
+        if p:
+            try: self.load_project(Path(p))
+            except Exception as e: messagebox.showerror('Dự án',str(e),parent=self)
+    def load_project(self,path,force=False,resume=False):
+        if not force and not self.ensure_saved(): return False
+        m=engine.load_json(path); v=Path(m['video']); root=Path(m.get('revision',path.parent)); auto=Path(m['vi']); edited=root/'edited.vi.srt'
+        if not v.is_file(): raise ValueError('Không tìm thấy video nguồn. Hãy đưa video về đúng vị trí ban đầu.')
+        if m.get('source_identity') and m['source_identity']!=engine.file_id(v): raise ValueError('Video nguồn đã thay đổi; hãy tạo dự án mới.')
+        for k,val in m.get('settings',{}).items():
+            if k in self.v and k!='allow_youtube': self.v[k].set(val)
+        self.v['allow_youtube'].set(False); self.source.set(str(v)); self.preset.set('Tùy chỉnh'); self.display_mode.set({'srt':'SRT / ASS — kiểm tra trước','hard':'MP4 — phụ đề cố định','soft':'MKV — bật / tắt phụ đề'}.get(self.v['mode'].get(),'SRT / ASS — kiểm tra trước'))
+        if resume or not m.get('complete_subtitles',auto.exists()) or not auto.exists(): self.show('new'); self.status.set('Đã nạp thiết lập. Bấm Bắt đầu / Tiếp tục xử lý.'); return False
+        active=edited if edited.exists() else auto; cues=engine.read_srt(active); zh=engine.read_srt(m['zh']) if Path(m['zh']).exists() else []
+        self.loading=True; self.project=(root,v,m); self.cues=cues; self.zh=zh; self.zh_times=[c.start for c in zh]; self.active_srt=active; self.dirty=False; self.selected=None; self.search.set(''); self.only_issues.set(False); self.project_label.set(f'{v.name}  |  {engine.timestamp(m["duration"])}  |  {active.name}'); self.loading=False; self.refresh_rows(select=0); self.show('editor'); self.status.set('Đã mở dự án.'); return True
+    def source_text(self,c):
+        if not self.zh: return ''
+        j=bisect.bisect_left(self.zh_times,c.start); ids=range(max(0,j-2),min(len(self.zh),j+3)); nearest=min(ids,key=lambda i:abs(self.zh[i].start-c.start)); return self.zh[nearest].text
+    def draft_changed(self):
+        if self.selected is None or not 0<=self.selected<len(self.cues): return False
+        try: return self.current_cue()!=self.cues[self.selected]
+        except (ValueError,TypeError): return True
+    def ensure_saved(self):
+        if not self.project or not (self.dirty or self.draft_changed()): return True
+        answer=messagebox.askyesnocancel('Thay đổi chưa lưu','Lưu bản phụ đề đang chỉnh sửa?',parent=self)
+        if answer is None: return False
+        if answer: return self.save_edits()
+        # Discard explicitly by restoring the saved version, not by silently dropping changes.
+        self.cues=engine.read_srt(self.active_srt); self.dirty=False; self.selected=None; self.refresh_rows(select=0); return True
+    def refresh_rows(self,select=None):
+        if self.loading or not self.project: return
+        old=self.selected if select is None else select; q=self.search.get().casefold().strip(); flags=engine.quality_report(self.cues,self.project[2]['duration']); self.flags=flags
+        self.tree.delete(*self.tree.get_children()); visible=[]
+        for i,c in enumerate(self.cues):
+            if self.only_issues.get() and i not in flags: continue
+            if q and q not in (c.text+' '+self.source_text(c)+' '+engine.timestamp(c.start)).casefold(): continue
+            k=str(i); visible.append(k); self.tree.insert('','end',iid=k,values=(i+1,engine.timestamp(c.start),c.text,', '.join(flags.get(i,[]))),tags=('warn',) if i in flags else ())
+        self.qc_label.set(f'{len(visible)}/{len(self.cues)} câu  ·  {len(flags)} cần rà soát'+('  ·  Chưa lưu' if self.dirty else ''))
+        if old is not None and str(old) in visible: self.tree.selection_set(str(old)); self.tree.focus(str(old)); self.tree.see(str(old)); self.select_cue()
+        elif visible and self.selected is None: self.tree.selection_set(visible[0]); self.select_cue()
+    def select_cue(self,event=None):
+        if self.loading or self.worker: return
+        sel=self.tree.selection()
+        if not sel: return
+        i=int(sel[0]); prev=self.selected
+        if prev==i: return
+        if prev is not None and self.draft_changed():
+            if not self.apply_cue(refresh=False):
+                if self.tree.exists(str(prev)): self.tree.selection_set(str(prev))
+                return
+        self.selected=i; c=self.cues[i]; self.from_time.set(engine.timestamp(c.start)); self.to_time.set(engine.timestamp(c.end)); self.edit.delete('1.0','end'); self.edit.insert('1.0',c.text); self.orig.configure(state='normal'); self.orig.delete('1.0','end'); self.orig.insert('1.0',self.source_text(c)); self.orig.configure(state='disabled'); self.preview_generation+=1; self.preview_box.configure(image='',text='Bấm Xem khung hình',height=8)
+    def current_cue(self):
+        if self.selected is None: raise ValueError('Chưa chọn câu.')
+        c=engine.Cue(engine.parse_time(self.from_time.get()),engine.parse_time(self.to_time.get()),engine.clean_text(self.edit.get('1.0','end')))
+        if not engine.valid_cue(c) or c.end>self.project[2]['duration']+.05: raise ValueError('Thời gian hoặc nội dung không hợp lệ.')
+        return c
+    def apply_cue(self,refresh=True):
+        if self.worker: return False
+        try:
+            c=self.current_cue(); i=self.selected
+            if (i>0 and c.start<self.cues[i-1].start) or (i+1<len(self.cues) and c.start>self.cues[i+1].start): raise ValueError('Mốc bắt đầu không được đảo thứ tự câu.')
+            if c!=self.cues[i]: self.cues[i]=c; self.dirty=True
+            if refresh: self.refresh_rows(select=i)
+            elif self.tree.exists(str(i)): self.tree.item(str(i),values=(i+1,engine.timestamp(c.start),c.text,'Đã sửa'))
+            self.status.set('Đã áp dụng câu; Ctrl+S để lưu.'); return True
+        except Exception as e: messagebox.showerror('Phụ đề',str(e),parent=self); return False
+    def move(self,step):
+        if self.selected is None or not self.apply_cue(): return
+        ids=self.tree.get_children(); current=str(self.selected)
+        if current in ids:
+            k=ids.index(current)+step
+            if 0<=k<len(ids): self.tree.selection_set(ids[k]); self.tree.see(ids[k]); self.select_cue()
+    def delete_cue(self):
+        if self.worker or self.selected is None or not self.project or len(self.cues)<=1: return
+        if not messagebox.askyesno('Xóa câu','Xóa câu phụ đề đang chọn?',parent=self): return
+        i=self.selected; self.cues.pop(i); self.selected=None; self.dirty=True; self.refresh_rows(select=min(i,len(self.cues)-1))
+    def add_cue(self):
+        if self.worker or not self.project: return
+        if self.selected is not None and not self.apply_cue(): return
+        d=tk.Toplevel(self); d.title('Thêm câu'); d.configure(bg=BG); d.transient(self); d.grab_set(); f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True); a=tk.StringVar(value='0'); b=tk.StringVar(value='1'); self.label(f,'Bắt đầu / kết thúc (giây hoặc HH:MM:SS,mmm)').pack(anchor='w'); ttk.Entry(f,textvariable=a).pack(fill='x',pady=4); ttk.Entry(f,textvariable=b).pack(fill='x',pady=4); t=self.text_box(f,4); t.pack(fill='x',pady=4)
+        def save():
+            try:
+                c=engine.Cue(engine.parse_time(a.get()),engine.parse_time(b.get()),engine.clean_text(t.get('1.0','end')))
+                if not engine.valid_cue(c) or c.end>self.project[2]['duration']+.05: raise ValueError('Câu không hợp lệ.')
+                self.cues.append(c); self.cues.sort(key=lambda x:x.start); i=self.cues.index(c); self.selected=None; self.dirty=True; self.refresh_rows(select=i); d.destroy()
+            except Exception as e: messagebox.showerror('Thêm câu',str(e),parent=d)
+        self.button(f,'Thêm',save,True).pack(anchor='e',pady=6)
+    def replace_dialog(self):
+        if self.worker or not self.project: return
+        if self.selected is not None and not self.apply_cue(): return
+        d=tk.Toplevel(self); d.title('Tìm và thay thế'); d.configure(bg=BG); d.transient(self); d.grab_set(); f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True); a=tk.StringVar(); b=tk.StringVar(); self.label(f,'Tìm trong toàn bộ bản dịch (phân biệt hoa thường)').pack(anchor='w'); ttk.Entry(f,textvariable=a).pack(fill='x',pady=4); self.label(f,'Thay bằng').pack(anchor='w'); ttk.Entry(f,textvariable=b).pack(fill='x',pady=4)
+        def save():
+            if not a.get(): return
+            new=[engine.Cue(c.start,c.end,engine.clean_text(c.text.replace(a.get(),b.get()))) for c in self.cues]; n=sum(x!=y for x,y in zip(new,self.cues))
+            if not all(engine.valid_cue(c) for c in new): messagebox.showerror('Thay thế','Có câu bị rỗng sau khi thay thế.',parent=d); return
+            self.cues=new; self.selected=None; self.dirty=self.dirty or bool(n); self.refresh_rows(select=0); self.status.set(f'Đã thay thế {n} câu.'); d.destroy()
+        self.button(f,'Thay thế tất cả',save,True).pack(anchor='e',pady=6)
+    def save_edits(self):
+        if not self.project or self.worker: return False
+        try:
+            if self.selected is not None and not self.apply_cue(): return False
+            path=self.project[0]/'edited.vi.srt'; engine.write_srt(path,self.cues,wrap=True); self.active_srt=path; self.dirty=False; self.refresh_rows(); self.status.set('Đã lưu '+path.name); return True
+        except Exception as e: messagebox.showerror('Lưu phụ đề',str(e),parent=self); return False
+    def preview_cue(self):
+        if self.selected is None: return
+        try:
+            c=self.current_cue(); s=self.settings(); v=self.project[1]; w=max(180,self.preview_box.winfo_width()-6); h=max(120,self.preview_box.winfo_height()-4); self.preview_generation+=1; gen=self.preview_generation; self.preview_box.configure(image='',text='Đang tạo khung hình...',height=8)
+            def run():
+                try: self.events.put(('preview',(gen,engine.preview(v,c,s,w,h))))
+                except Exception as e: self.events.put(('preview_error',(gen,str(e))))
+            threading.Thread(target=run,daemon=True).start()
+        except Exception as e: messagebox.showerror('Xem trước',str(e),parent=self)
+    def export_dialog(self):
+        if self.worker or not self.project or not self.save_edits(): return
+        d=tk.Toplevel(self); d.title('Xuất video'); d.geometry('530x300'); d.configure(bg=BG); d.transient(self); d.grab_set(); f=ttk.Frame(d,padding=20); f.pack(fill='both',expand=True); self.label(f,'Xuất phim có Vietsub','Heading.TLabel').pack(anchor='w'); mode=tk.StringVar(value='MP4 — phụ đề cố định'); ttk.Combobox(f,textvariable=mode,state='readonly',values=('MP4 — phụ đề cố định','MKV — bật / tắt phụ đề')).pack(fill='x',pady=12); self.label(f,'MP4: gắn chữ lên hình ảnh, mất thời gian mã hóa.\nMKV: giữ nguyên video, không che chữ Trung có sẵn.','Muted.TLabel',wraplength=480).pack(anchor='w');
+        def do():
+            try:
+                s=dataclasses.replace(self.settings(),mode='hard' if mode.get().startswith('MP4') else 'soft'); root,v,m=self.project; dest=filedialog.asksaveasfilename(parent=d,initialdir=root,initialfile=v.stem+'.vietsub'+('.mp4' if s.mode=='hard' else '.mkv'),defaultextension='.mp4' if s.mode=='hard' else '.mkv',filetypes=[('Video','*.mp4' if s.mode=='hard' else '*.mkv')]);
+                if not dest: return
+                if Path(dest).suffix.lower()!=('.mp4' if s.mode=='hard' else '.mkv'): raise ValueError('Định dạng file không đúng.')
+                src=self.active_srt; d.destroy(); self.launch(lambda j:engine.render(v,src,dest,s,j),'render'); self.show('log')
+            except Exception as e: messagebox.showerror('Xuất',str(e),parent=d)
+        self.button(f,'Chọn nơi lưu và xuất',do,True).pack(anchor='e',pady=18)
+    def open_path(self,p):
+        p=Path(p)
+        if not p.exists(): messagebox.showwarning('Không tìm thấy',str(p),parent=self); return
+        try:
+            if sys.platform=='win32': os.startfile(str(p))
+            elif sys.platform=='darwin': subprocess.Popen(['open',str(p)])
+            else: subprocess.Popen(['xdg-open',str(p)])
+        except OSError as e: messagebox.showerror('Không mở được',str(e),parent=self)
+    def open_output(self):
+        try: p=Path(self.v['output'].get()).expanduser(); p.mkdir(parents=True,exist_ok=True); self.open_path(p)
+        except OSError as e: messagebox.showerror('Thư mục',str(e),parent=self)
+    def open_video(self):
+        if self.project: self.open_path(self.project[1])
+    def destroy(self):
+        if getattr(self,'poll_id',None):
+            try: self.after_cancel(self.poll_id)
+            except tk.TclError: pass
+        super().destroy()
+    def on_close(self):
+        if self.worker:
+            if messagebox.askyesno('Đang xử lý','Dừng ở checkpoint an toàn? Sau khi dừng hãy đóng lại.',parent=self): self.cancel_job()
+            return
+        if self.ensure_saved(): self.destroy()
+
+if __name__=='__main__': App().mainloop()

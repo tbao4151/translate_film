@@ -1,0 +1,42 @@
+"""Desktop integration tests. Linux: xvfb-run -a python -m unittest -v test_ui."""
+import os, shutil, tempfile, time, unittest
+from pathlib import Path
+from unittest.mock import patch
+import engine
+from test_engine import FakeTranslator
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe') and (os.name=='nt' or os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')),'Desktop display and FFmpeg required')
+class UI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp=tempfile.TemporaryDirectory(prefix='avs_ui_'); cls.base=Path(cls.temp.name)
+        os.environ['VIETSUB_DATA']=str(cls.base/'prefs')
+        import app
+        app.DATA=cls.base/'prefs'; cls.app_module=app
+        cls.video=cls.base/'phim mau.mp4'; j=engine.Job(lambda _:None); j.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=0x24304e:s=640x360:r=12:d=8','-c:v','libx264','-pix_fmt','yuv420p',cls.video],quiet=True)
+        src=cls.base/'source.srt'; engine.write_srt(src,[engine.Cue(.2,2,'你好'),engine.Cue(2.5,4,'陆总'),engine.Cue(4.5,6,'温棠')]); cls.settings=engine.Settings(str(cls.base/'output'),source_srt=str(src)); cls.root=engine.process_video(cls.video,cls.settings,j,translator_factory=FakeTranslator)
+    @classmethod
+    def tearDownClass(cls): cls.temp.cleanup()
+    def setUp(self): self.app=self.app_module.App(); self.app.update()
+    def tearDown(self): self.app.destroy()
+    def test_navigation_minimum_layout(self):
+        self.app.geometry('1040x720'); self.app.update()
+        for key in self.app.pages:
+            self.app.show(key); self.app.update(); self.assertTrue(self.app.pages[key].winfo_ismapped()); self.assertTrue(self.app.cancel.winfo_ismapped()); self.assertLessEqual(self.app.cancel.winfo_rooty()+self.app.cancel.winfo_height(),self.app.winfo_rooty()+self.app.winfo_height())
+    def test_edit_filter_save_reopen(self):
+        a=self.app; self.assertTrue(a.load_project(self.root/'project.json')); a.update(); self.assertEqual(len(a.cues),3); self.assertEqual(a.selected,0); self.assertIn('你好',a.orig.get('1.0','end'))
+        a.edit.delete('1.0','end'); a.edit.insert('1.0','Xin chào Ôn Đường.'); a.tree.selection_set('1'); a.select_cue(); a.update(); self.assertEqual(a.cues[0].text,'Xin chào Ôn Đường.'); self.assertTrue(a.dirty); self.assertTrue(a.save_edits()); self.assertFalse(a.dirty)
+        a.search.set('Ôn Đường'); a.update(); self.assertEqual(a.tree.get_children(),('0',)); a.search.set(''); a.update(); self.assertTrue(a.load_project(self.root/'project.json')); self.assertEqual(a.cues[0].text,'Xin chào Ôn Đường.'); a.update(); self.assertEqual(a.selected,0)
+        a.show('projects'); a.update(); self.assertEqual(len(a.projects.get_children()),1)
+    def test_preview_and_worker_completion(self):
+        a=self.app; a.load_project(self.root/'project.json'); a.update(); a.preview_cue(); deadline=time.monotonic()+10
+        while a.preview_image is None and time.monotonic()<deadline: a.update(); time.sleep(.03)
+        self.assertIsNotNone(a.preview_image)
+        a.launch(lambda j:'Thông tin mẫu','inspect'); deadline=time.monotonic()+4
+        while a.worker and time.monotonic()<deadline: a.update(); time.sleep(.03)
+        self.assertIsNone(a.worker); self.assertEqual(a.info.get(),'Thông tin mẫu'); self.assertFalse(a.start.instate(['disabled']))
+    def test_preflight_error_message(self):
+        a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
+        with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)
+
+if __name__=='__main__': unittest.main(verbosity=2)

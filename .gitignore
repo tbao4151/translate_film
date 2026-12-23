@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+output/
+.cache/
+*.partial-*
+*.part
+preferences.json
+*.log
+*.mp4
+*.mkv
+*.webm
+*.wav
+.env
