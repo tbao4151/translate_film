@@ -142,6 +142,47 @@ class UI(unittest.TestCase):
             else: edited.write_bytes(prior)
             if prior_state is None: state.unlink(missing_ok=True)
             else: state.write_bytes(prior_state)
+    def test_manual_subtitle_dialog(self):
+        import dataclasses
+        import tkinter as tk
+        from tkinter import ttk
+        a=self.app; a.load_project(self.root/'project.json'); a.update()
+        revision=a.project[0]; edited=revision/'edited.vi.srt'; prior=edited.read_bytes() if edited.exists() else None
+        auto=Path(a.project[2]['vi']); original=auto.read_bytes()
+        def walk(w):
+            yield w
+            for child in w.winfo_children(): yield from walk(child)
+        def button(d,title): return next(w for w in walk(d) if isinstance(w,ttk.Button) and w.cget('text')==title)
+        try:
+            before=[dataclasses.replace(c,text=t) for c,t in zip(a.cues,[a.zh[0].text,'Lục tổng',a.zh[2].text])]
+            engine.write_srt(edited,before)
+            a.load_project(self.root/'project.json',force=True); a.update()
+            with patch('app.messagebox.showerror') as error:
+                a.manual_button.invoke(); a.update()
+                d=next(w for w in a.winfo_children() if isinstance(w,tk.Toplevel))
+                self.assertEqual(d.title(),'Sửa phụ đề thủ công')
+                next(w for w in walk(d) if isinstance(w,ttk.Checkbutton)).invoke()
+                source,edit,context=[w for w in walk(d) if isinstance(w,tk.Text)]
+                button(d,'Sao chép tiếng Trung').invoke(); self.assertEqual(d.clipboard_get(),a.zh[0].text)
+                button(d,'Sao chép cả ngữ cảnh').invoke(); self.assertIn('Câu 1 (CẦN SỬA)',d.clipboard_get())
+                edit.delete('1.0','end'); edit.insert('1.0','Chào anh'); button(d,'Lưu và câu tiếp').invoke(); a.update()
+                self.assertEqual(source.get('1.0','end').strip(),a.zh[2].text)
+                self.assertEqual(engine.read_srt(edited)[0].text,'Chào anh')
+                edit.delete('1.0','end'); edit.insert('1.0','Ôn Đường'); button(d,'Lưu câu').invoke()
+                button(d,'Đóng').invoke(); a.update(); self.assertFalse(d.winfo_exists())
+                self.assertEqual(a.cues[1],before[1]); self.assertEqual(a.cues[2].text,'Ôn Đường')
+                a.tree.selection_set('1'); a.select_cue(); a.update(); a.manual_button.invoke(); a.update()
+                d=next(w for w in a.winfo_children() if isinstance(w,tk.Toplevel))
+                source,edit,context=[w for w in walk(d) if isinstance(w,tk.Text)]
+                edit.delete('1.0','end'); edit.insert('1.0','Giám đốc Lục'); button(d,'Lưu câu').invoke(); button(d,'Đóng').invoke(); a.update()
+                self.assertFalse(error.called)
+            a.load_project(self.root/'project.json',force=True); a.update()
+            self.assertEqual([c.text for c in a.cues],['Chào anh','Giám đốc Lục','Ôn Đường'])
+            self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
+            self.assertEqual(auto.read_bytes(),original); self.assertTrue(list(revision.glob('manual-backup-*.srt')))
+        finally:
+            if prior is None: edited.unlink(missing_ok=True)
+            else: edited.write_bytes(prior)
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)

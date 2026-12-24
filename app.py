@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 import repair_subtitles as repair
 import context_review
+import manual_subtitles
 
 HERE=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('VIETSUB_DATA',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'VietsubStudio')))
@@ -161,10 +162,10 @@ class App(tk.Tk):
         pan=ttk.Panedwindow(p,orient='horizontal'); self.editor_pan=pan; pan.pack(fill='both',expand=True); left=ttk.Frame(pan,style='Card.TFrame'); shell=ttk.Frame(pan,style='Card.TFrame',padding=8); pan.add(left,weight=1); pan.add(shell,weight=1); right=self.scroll_content(shell,card=True); pan.bind('<Configure>',lambda e:pan.sashpos(0,round(e.width*.53)) if e.width>400 else None)
         self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='extended');
         for k,label,w in [('no','#',42),('time','Bắt đầu',126),('vi','Tiếng Việt',225),('qc','Kiểm tra',100)]: self.tree.heading(k,text=label); self.tree.column(k,width=w,minwidth=35,stretch=k=='vi')
-        hs=ttk.Scrollbar(left,orient='horizontal',command=self.tree.xview); hs.pack(side='bottom',fill='x'); sb=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set,xscrollcommand=hs.set); sb.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('warn',foreground=WARN); self.tree.bind('<<TreeviewSelect>>',self.select_cue)
+        hs=ttk.Scrollbar(left,orient='horizontal',command=self.tree.xview); hs.pack(side='bottom',fill='x'); sb=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set,xscrollcommand=hs.set); sb.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('warn',foreground=WARN); self.tree.bind('<<TreeviewSelect>>',self.select_cue); self.tree.bind('<Double-1>',self.manual_dialog)
         self.label(right,'Khung hình xem trước','Subheading.TLabel').pack(anchor='w'); pv=tk.Frame(right,bg='#080c12',height=168); pv.pack(fill='x',pady=(6,8)); pv.pack_propagate(False); self.preview_box=tk.Label(pv,bg='#080c12',fg=MUTED,text='Chọn một câu phụ đề',font=(FONT,10),height=8,anchor='center'); self.preview_box.pack(fill='both',expand=True); self.button(right,'Xem khung hình',self.preview_cue).pack(fill='x',pady=(0,4)); self.button(right,'Dịch thử 12 câu (Ollama)',self.sample_context).pack(fill='x',pady=(0,8))
         t=ttk.Frame(right,style='Card.TFrame'); t.pack(fill='x'); t.columnconfigure(1,weight=1); t.columnconfigure(3,weight=1); self.label(t,'Từ','Card.TLabel').grid(row=0,column=0,padx=(0,5)); ttk.Entry(t,textvariable=self.from_time,width=12).grid(row=0,column=1,sticky='ew'); self.label(t,'Đến','Card.TLabel').grid(row=0,column=2,padx=5); ttk.Entry(t,textvariable=self.to_time,width=12).grid(row=0,column=3,sticky='ew'); self.label(right,'Lời thoại tiếng Trung','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.orig=self.text_box(right,2); self.orig.pack(fill='x'); self.orig.configure(state='disabled'); self.label(right,'Bản dịch tiếng Việt','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.edit=self.text_box(right,3); self.edit.pack(fill='x'); self.edit.bind('<Control-Return>',lambda _:self.apply_cue()); r=ttk.Frame(right,style='Card.TFrame'); r.pack(fill='x',pady=(8,0)); self.button(r,'Áp dụng',self.apply_cue,True,width=9).pack(side='left'); self.button(r,'Câu tiếp',lambda:self.move(1),width=8).pack(side='left',padx=5); self.button(r,'Xóa',self.delete_cue,width=5).pack(side='right')
-        r=ttk.Frame(p); r.pack(fill='x',side='bottom',before=pan,pady=(8,0)); ttk.Label(r,textvariable=self.qc_label,style='Muted.TLabel').pack(side='left',fill='x',expand=True); self.button(r,'Lưu SRT',self.save_edits,width=9).pack(side='right'); self.render_button=self.button(r,'Xuất video',self.export_dialog,True,width=11); self.render_button.pack(side='right',padx=6); self.busy_buttons.append(self.render_button); self.button(r,'Thêm câu',self.add_cue,width=9).pack(side='right'); self.bind('<Control-s>',lambda _:self.save_edits() if self.active_page=='editor' else None)
+        r=ttk.Frame(p); r.pack(fill='x',side='bottom',before=pan,pady=(8,0)); ttk.Label(r,textvariable=self.qc_label,style='Muted.TLabel').pack(side='left',fill='x',expand=True); self.button(r,'Lưu SRT',self.save_edits,width=9).pack(side='right'); self.render_button=self.button(r,'Xuất video',self.export_dialog,True,width=11); self.render_button.pack(side='right',padx=6); self.busy_buttons.append(self.render_button); self.button(r,'Thêm câu',self.add_cue,width=9).pack(side='right'); self.manual_button=self.button(r,'Sửa thủ công',self.manual_dialog); self.manual_button.pack(side='right',padx=6); self.busy_buttons.append(self.manual_button); self.bind('<Control-s>',lambda _:self.save_edits() if self.active_page=='editor' else None)
     def build_settings(self,p):
         self.header(p,'Cài đặt nâng cao','Thiết lập nhận diện, bản dịch và cách hiển thị phụ đề.')
         c=self.card(p); c.pack(fill='x',pady=(0,10)); self.label(c,'Nhận diện & dịch','Subheading.TLabel').grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8)); c.columnconfigure(1,weight=1); c.columnconfigure(3,weight=1)
@@ -443,6 +444,114 @@ class App(tk.Tk):
                 except Exception as e: self.events.put(('preview_error',(gen,str(e))))
             threading.Thread(target=run,daemon=True).start()
         except Exception as e: messagebox.showerror('Xem trước',str(e),parent=self)
+    def manual_dialog(self,event=None):
+        if self.worker or not self.project or not self.cues or not self.active_srt:
+            return
+        if event is not None:
+            row=self.tree.identify_row(event.y)
+            if not row: return
+            self.tree.selection_set(row); self.select_cue()
+            if self.selected!=int(row): return
+        if not self.ensure_saved(): return
+        root,video,meta=self.project
+        lock_root=root.parent.parent if root.parent.name=='revisions' else root
+        source=Path(meta['zh']) if meta.get('zh') else None
+        if source is not None and not source.is_file(): source=None
+        try:
+            with engine.project_lock(lock_root):
+                session=manual_subtitles.ManualSession(source,self.active_srt,self.zh,self.cues,
+                    read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text)
+        except Exception as exc:
+            messagebox.showerror('Sửa thủ công',str(exc),parent=self); return
+        cursor=[self.selected if self.selected is not None and 0<=self.selected<len(session.cues) else 0]
+        d=tk.Toplevel(self); d.title('Sửa phụ đề thủ công'); d.geometry('760x620'); d.minsize(640,570); d.configure(bg=BG); d.transient(self); d.grab_set()
+        f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True)
+        self.label(f,'Sửa phụ đề thủ công','Heading.TLabel').pack(anchor='w')
+        heading=tk.StringVar(); ttk.Label(f,textvariable=heading,style='Muted.TLabel').pack(anchor='w',pady=(4,6))
+        row=ttk.Frame(f); row.pack(fill='x',pady=(0,6)); errors_only=tk.BooleanVar(value=False); count=tk.StringVar(); status=tk.StringVar(value='Thay nội dung tiếng Việt, giữ nguyên thời gian.')
+        ttk.Label(row,textvariable=count,style='Muted.TLabel').pack(side='right')
+        self.label(f,'Lời thoại tiếng Trung (gốc)','Muted.TLabel').pack(anchor='w')
+        original=self.text_box(f,2); original.pack(fill='x',pady=(4,6))
+        tools_row=ttk.Frame(f); tools_row.pack(fill='x',pady=(0,6))
+        def copy(text):
+            if not text: return
+            try:
+                d.clipboard_clear(); d.clipboard_append(text); status.set('Đã sao chép vào clipboard.')
+            except tk.TclError as exc: messagebox.showerror('Sao chép',str(exc),parent=d)
+        copy_zh=self.button(tools_row,'Sao chép tiếng Trung',lambda:copy(session.chinese(cursor[0]))); copy_zh.pack(side='left')
+        self.button(tools_row,'Sao chép cả ngữ cảnh',lambda:copy(session.context(cursor[0],engine.timestamp))).pack(side='left',padx=6)
+        self.label(f,'Bản dịch tiếng Việt (gõ hoặc dán bản thay thế)','Muted.TLabel').pack(anchor='w')
+        edit=self.text_box(f,3); edit.pack(fill='x',pady=(4,8))
+        self.label(f,'Ngữ cảnh lân cận (3 câu trước và sau)','Muted.TLabel').pack(anchor='w')
+        # Keep footer visible on smaller screens; context uses the remaining height.
+        footer=ttk.Frame(f); footer.pack(fill='x',side='bottom',pady=(8,0))
+        ttk.Label(footer,textvariable=status,style='Muted.TLabel',wraplength=690).pack(fill='x',pady=(0,6))
+        controls=ttk.Frame(footer); controls.pack(fill='x')
+        around=self.text_box(f,5); around.pack(fill='both',expand=True,pady=(4,0))
+        def render():
+            i=cursor[0]; c=session.cues[i]; zh=session.chinese(i)
+            heading.set(f'Câu {i+1}/{len(session.cues)}  |  {engine.timestamp(c.start)} – {engine.timestamp(c.end)}')
+            count.set(f'Còn {len(session.rows(True))} câu lỗi nội dung · Đã lưu {session.saved} lượt sửa')
+            original.configure(state='normal'); original.delete('1.0','end'); original.insert('1.0',zh or 'Không có câu Trung khớp chính xác thời gian. Có thể sửa nội dung Việt thủ công.'); original.configure(state='disabled')
+            copy_zh.configure(state='normal' if zh else 'disabled')
+            edit.delete('1.0','end'); edit.insert('1.0',c.text); edit.edit_reset()
+            around.configure(state='normal'); around.delete('1.0','end'); around.insert('1.0',session.context(i,engine.timestamp)); around.configure(state='disabled')
+        def changed():
+            try: return manual_subtitles.normalize(edit.get('1.0','end'))!=session.cues[cursor[0]].text
+            except ValueError: return True
+        def save():
+            try:
+                with engine.project_lock(lock_root): saved=session.save(cursor[0],edit.get('1.0','end'))
+                # Preserve saved state even if the modal later closes without further edits.
+                if session.saved:
+                    self.active_srt=session.dest; self.cues=list(session.cues); self.dirty=False
+                status.set(f'Đã lưu câu {cursor[0]+1} vào edited.vi.srt.' if saved else 'Nội dung không thay đổi.')
+                if saved: render()
+                return True
+            except Exception as exc:
+                messagebox.showerror('Lưu câu',str(exc),parent=d); return False
+        def confirm():
+            if not changed(): return True
+            ans=messagebox.askyesnocancel('Chưa lưu câu','Lưu nội dung đang sửa trước khi chuyển câu?',parent=d)
+            return ans is False or (ans is True and save())
+        def move(step,save_first=False):
+            if not (save() if save_first else confirm()): return
+            rows=session.rows(errors_only.get()); i=cursor[0]
+            options=[k for k in rows if k>i] if step>0 else [k for k in rows if k<i]
+            if options:
+                cursor[0]=options[0] if step>0 else options[-1]; render(); edit.focus_set(); return
+            if errors_only.get() and rows and i not in rows:
+                cursor[0]=rows[0] if step>0 else rows[-1]; render(); edit.focus_set(); return
+            status.set('Đã hết câu theo hướng này.' if rows else 'Không còn câu lỗi nội dung theo bộ lọc.'); render()
+        def filter_changed():
+            if not confirm(): errors_only.set(not errors_only.get()); return
+            rows=session.rows(errors_only.get())
+            if not rows:
+                errors_only.set(False); status.set('Không còn câu lỗi nội dung.'); render(); return
+            if cursor[0] not in rows: cursor[0]=next((i for i in rows if i>=cursor[0]),rows[0])
+            render()
+        ttk.Checkbutton(row,text='Chỉ câu chưa dịch / còn chữ Trung',variable=errors_only,command=filter_changed).pack(side='left')
+        def close():
+            if not confirm(): return
+            selected=cursor[0]; saved=session.saved
+            d.destroy()
+            if saved:
+                self.project_label.set(f'{video.name}  |  {engine.timestamp(meta["duration"])}  |  {session.dest.name}')
+                self.selected=None; self.refresh_rows(select=selected)
+                self.status.set(f'Đã lưu {saved} lượt sửa thủ công vào edited.vi.srt.')
+                self.log_line(f'Sửa thủ công: {saved} lượt sửa; sao lưu {session.backup}')
+        self.button(controls,'Câu trước',lambda:move(-1)).pack(side='left')
+        self.button(controls,'Câu tiếp',lambda:move(1)).pack(side='left',padx=5)
+        self.button(controls,'Đóng',close).pack(side='right')
+        self.button(controls,'Lưu và câu tiếp',lambda:move(1,True),True).pack(side='right',padx=6)
+        self.button(controls,'Lưu câu',save).pack(side='right')
+        def shortcut(event):
+            move(1,True); return 'break'
+        def save_shortcut(event):
+            save(); return 'break'
+        edit.bind('<Control-Return>',shortcut); edit.bind('<Control-s>',save_shortcut); d.protocol('WM_DELETE_WINDOW',close)
+        render(); edit.focus_set()
+
     def repair_dialog(self):
         if self.worker or not self.project or not self.zh or not self.project_file:
             return

@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 117 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 128 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -98,6 +98,19 @@ Câu sửa thành công lưu nguyên tử vào edited.vi.srt ngay; auto.vi.srt v
 - Checkpoint riêng context-review-state.json trong revision lưu phạm vi, cấu hình, tiến độ, ghi chú và mã băm nội dung. Journal trước/sau giúp nhận diện lần ghi SRT đã hoàn thành khi bị ngắt giữa hai lần ghi nguyên tử. Mở lại đúng dự án, chọn cùng phạm vi/model và tiếp tục; nếu thay SRT hay cấu hình, cần tích **Bắt đầu lượt mới (không xóa SRT đã sửa)**. Nếu muốn hiệu đính lại phạm vi đã hoàn tất cũng chọn lượt mới. Không cập nhật code hoặc thao tác file khi tác vụ đang chạy.
 
 Ảnh minh họa README là giao diện trước khi thêm nút này; chưa có ảnh app tích hợp hoàn chỉnh trên Windows.
+
+### Sửa phụ đề thủ công sau hiệu đính
+
+Đợi tác vụ đang chạy kết thúc hoặc dừng tại checkpoint an toàn. Mở bản dịch trong Thư viện dự án → Biên tập phụ đề → chọn một dòng và bấm **Sửa thủ công** ở thanh dưới (hoặc nhấp đúp vào dòng). Hộp thoại hiển thị số câu, thời gian, lời Trung gốc, bản Việt đang dùng và tối đa 3 câu trước/sau. Có thể **Sao chép tiếng Trung** hoặc **Sao chép cả ngữ cảnh** để gửi người hỗ trợ dịch; ứng dụng chỉ ghi vào clipboard, không tự gửi dữ liệu ra ngoài.
+
+![Hộp thoại sửa thủ công với dữ liệu mẫu](screenshots/05-sua-thu-cong-mau.png)
+
+Ảnh trên là hộp thoại mới chạy trên Tk/Linux cùng app 2.0 làm harness, với lời thoại tổng hợp, không phải ảnh phim của người dùng hoặc kiểm thử bản tích hợp đầy đủ trên Windows.
+
+- Bật **Chỉ câu chưa dịch / còn chữ Trung** để duyệt riêng lỗi nội dung (cũng gồm câu không có chữ cái). Bỏ chọn để sửa cả các câu đã có tiếng Việt. Nếu nguồn không khớp đúng thời gian, thông báo rõ và không suy đoán câu Trung; vẫn cho sửa tiếng Việt.
+- Gõ hoặc dán lời dịch mới. **Lưu câu** (Ctrl+S) ghi ngay, **Lưu và câu tiếp** (Ctrl+Enter) ghi rồi chuyển câu phù hợp bộ lọc. Câu trước/câu tiếp/đóng hỏi nếu nội dung chưa lưu. Dòng ngoài phạm vi và mốc thời gian giữ nguyên. Nội dung không được rỗng; vẫn cho nhập số, từ riêng, hoặc chữ Hán nếu người dùng chủ động muốn giữ, các cảnh báo QC vẫn áp dụng.
+- Chỉ ghi edited.vi.srt bằng khóa dự án và ghi nguyên tử; sao lưu manual-backup-*.srt trước lần thay đổi đầu tiên trong mỗi phiên mở hộp thoại. Kiểm tra snapshot nguồn/bản tự động/bản biên tập, từ chối nếu tệp đã đổi bên ngoài. Không thay auto.vi.srt, cache hay gọi AI. Đóng hộp thoại để cập nhật bảng chính; xuất video dùng bản đã sửa.
+- Nên sửa thủ công sau khi hoàn tất hiệu đính. Nếu tiếp tục hiệu đính một phạm vi đã sửa thủ công, AI vẫn có thể sửa lại các dòng trong phạm vi; chưa có tính năng khóa từng câu. Checkpoint hiệu đính cũ có thể không còn khớp hash SRT; không xóa SRT, chọn lượt mới nếu muốn hiệu đính tiếp trên bản đã sửa.
 
 ### Khôi phục khi Ollama báo timed out
 
@@ -198,6 +211,7 @@ ocr_subtitles.py        OCR clip hoặc toàn phim, checkpoint và SRT tiếng T
 subtitle_pipeline.py    Hợp nhất nguồn, gộp câu, kiểm định
 repair_subtitles.py     Dịch lại chọn lọc, đối chiếu timeline và sao lưu
 context_review.py       Hiệu đính theo đoạn, ghi chú cuốn chiếu và checkpoint
+manual_subtitles.py     Sửa thủ công, sao chép ngữ cảnh và lưu an toàn
 test_repair_subtitles.py Kiểm thử sửa chọn lọc
 ollama_recovery.py      Retry thích ứng và checkpoint dịch nhỏ
 test_ollama_recovery.py Kiểm thử retry/khôi phục Ollama
@@ -224,7 +238,7 @@ Mặc định dự án lưu tại `~/VietsubStudio/output`. Mỗi video có thư
 
 ## 6. Kiểm thử và nguồn tham khảo
 
-Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
+Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_manual_subtitles`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
 
 Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự án bên ngoài:
 - [Faster Whisper](https://github.com/SYSTRAN/faster-whisper): VAD, CUDA, INT8.
@@ -263,6 +277,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — dịch dự phòng NLLB | Dịch lại chọn lọc có ba chế độ, ưu tiên Ollama rồi NLLB CPU cho câu còn lỗi; giữ timeline, sao lưu và lưu từng câu. | 16/16 test module và hộp thoại Tk độc lập đạt với model giả lập; cần chạy toàn bộ 103 test trên Windows. |
 
 | 2.1.0 RC1 — hiệu đính theo đoạn | Ngữ cảnh 100 cue, chuyển tiếp 10 cue, hiệu đính 4 cue/lượt, kiểm tra ID, NLLB dự phòng câu chưa dịch, journal khôi phục. | 29/29 test sửa chọn lọc và hiệu đính đạt trên Linux; hộp thoại Tk độc lập đạt; cần chạy 117 test toàn bộ Windows. |
+
+| 2.1.0 RC1 — sửa thủ công | Hộp thoại sửa từng câu, lọc câu chưa dịch, sao chép Trung/ngữ cảnh, lưu và chuyển câu, sao lưu, giữ timeline. | 39/39 test ba module sửa phụ đề đạt trên Linux; hộp thoại chạy cùng app gốc với SRT thật; cần chạy 128 test toàn bộ Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 
