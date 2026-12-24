@@ -232,3 +232,5 @@ OK
 
 - Xóa theo chỉ số câu được xác nhận và revision; giữ nguyên playhead, nguồn Trung, auto SRT, video, timestamp câu khác; sao lưu trước thay đổi. Hoàn tác một lần xóa gần nhất trong phiên trước thay đổi phụ đề khác. Chặn xóa câu cuối vì parser hiện tại yêu cầu ít nhất một cue; không thay đổi pipeline AI.
 - Bổ sung 3 test offline (2 ManualSession, 1 HTTP), mở rộng Tk và Chrome cho xác nhận/hủy, xóa, hoàn tác, chèn lại mốc cũ, đồng bộ và lưu SRT. Tổng dự kiến 152 offline + 1 Chrome mỗi hệ điều hành. Chưa có kết quả CI bản này. Video tổng hợp, không dùng phim người dùng.
+
+- CI commit `a731d5d`, [51600029906](https://github.com/tbao4151/translate_film/actions/runs/51600029906): thành công toàn bộ. Linux 152/152 offline (8,533 giây), 1/1 Chrome (14,872 giây); Windows 152/152 offline (18,558 giây), 1/1 Chrome (12,873 giây). Không có test bị bỏ qua trong các bộ kiểm thử chạy. Xác nhận xóa, hủy, hoàn tác, chèn thay thế, giữ mốc thời gian/playhead và ghi SRT đúng; video mẫu tổng hợp. Chưa kiểm thử phim thật của người dùng hoặc chạy lại AI/GPU.
