@@ -460,7 +460,8 @@ class App(tk.Tk):
                     read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text)
             review=video_review.VideoReview(video,session,lambda:engine.project_lock(lock_root),
                 selected=self.selected if self.selected is not None and 0<=self.selected<len(session.cues) else 0,
-                cover=int(self.v['cover_bottom'].get()) or 16)
+                cover=int(self.v['cover_bottom'].get()) or 16, duration=meta['duration'],
+                font_size=int(self.v['font_size'].get()))
         except Exception as exc:
             messagebox.showerror('Biên tập cùng video',str(exc),parent=self); return
         d=tk.Toplevel(self); d.title('Biên tập cùng video'); d.geometry('590x270'); d.minsize(480,240); d.configure(bg=BG); d.transient(self); d.grab_set()
@@ -489,6 +490,7 @@ class App(tk.Tk):
         def close(force=False):
             if not force and not messagebox.askyesno('Đóng phiên biên tập','Các câu chưa bấm Lưu trong trình duyệt sẽ không được lưu. Đóng phiên?',parent=d): return
             cleanup(); d.destroy()
+            self.v['font_size'].set(str(review.font_size))
             if session.saved:
                 self.active_srt=session.dest; self.cues=list(session.cues); self.dirty=False; self.selected=None
                 self.project_label.set(f'{video.name}  |  {engine.timestamp(meta["duration"])}  |  {session.dest.name}')
@@ -808,11 +810,13 @@ class App(tk.Tk):
         mode=tk.StringVar(value='MP4 — phụ đề cố định'); ttk.Combobox(f,textvariable=mode,state='readonly',values=('MP4 — phụ đề cố định','MKV — bật / tắt phụ đề')).pack(fill='x',pady=8)
         cover=tk.StringVar(value=self.v['cover_bottom'].get() if self.v['cover_bottom'].get()!='0' else '16')
         r=ttk.Frame(f); r.pack(fill='x',pady=5); self.label(r,'Che chữ gốc từ đáy (%) · 0 = tắt').pack(side='left'); ttk.Spinbox(r,from_=0,to=40,textvariable=cover,width=6).pack(side='right')
+        font_size=tk.StringVar(value=self.v['font_size'].get())
+        r=ttk.Frame(f); r.pack(fill='x',pady=5); self.label(r,'Cỡ chữ phụ đề (18–64)').pack(side='left'); ttk.Spinbox(r,from_=18,to=64,textvariable=font_size,width=6).pack(side='right')
         self.label(f,'MP4: dải đen che chữ gốc, sau đó gắn chữ Việt. MKV: không thể che chữ đã gắn. Xem trước tại câu đang chọn, chỉnh vùng che nếu còn chữ Trung.','Muted.TLabel',wraplength=600).pack(anchor='w')
         pv=tk.Frame(f,bg='#080c12',height=280); pv.pack(fill='x',pady=8); pv.pack_propagate(False); preview=tk.Label(pv,bg='#080c12',fg=MUTED,text='Bấm xem trước để kiểm tra vùng che.'); preview.pack(fill='both',expand=True)
         root,v,m=self.project; cue=self.cues[self.selected if self.selected is not None else 0]; result_queue=queue.Queue(); generation=[0]
         def selected_settings():
-            hard=mode.get().startswith('MP4'); s=dataclasses.replace(self.settings(),mode='hard' if hard else 'soft',cover_bottom=int(cover.get()) if hard else 0); s.validate(); return s
+            hard=mode.get().startswith('MP4'); s=dataclasses.replace(self.settings(),mode='hard' if hard else 'soft',cover_bottom=int(cover.get()) if hard else 0,font_size=int(font_size.get())); s.validate(); return s
         def show_preview():
             try:
                 s=selected_settings(); generation[0]+=1; gen=generation[0]
@@ -847,7 +851,7 @@ class App(tk.Tk):
                 s=selected_settings(); dest=filedialog.asksaveasfilename(parent=d,initialdir=root,initialfile=v.stem+'.vietsub'+('.mp4' if s.mode=='hard' else '.mkv'),defaultextension='.mp4' if s.mode=='hard' else '.mkv',filetypes=[('Video','*.mp4' if s.mode=='hard' else '*.mkv')])
                 if not dest: return
                 if Path(dest).suffix.lower()!=('.mp4' if s.mode=='hard' else '.mkv'): raise ValueError('Định dạng file không đúng.')
-                if s.mode=='hard': self.v['cover_bottom'].set(str(s.cover_bottom)); self.save_preferences()
+                if s.mode=='hard': self.v['cover_bottom'].set(str(s.cover_bottom)); self.v['font_size'].set(str(s.font_size)); self.save_preferences()
                 src=self.active_srt; close(); self.launch(lambda j:engine.render(v,src,dest,s,j),'render'); self.show('log')
             except Exception as e: messagebox.showerror('Xuất',str(e),parent=d)
         self.button(f,'Chọn nơi lưu và xuất',do,True).pack(anchor='e',pady=8)

@@ -11,12 +11,14 @@ from pathlib import Path
 
 
 class VideoReview:
-    def __init__(self, video, session, project_lock, selected=0, cover=16):
+    def __init__(self, video, session, project_lock, selected=0, cover=16, duration=None, font_size=32):
         self.video = Path(video).resolve(strict=True)
         self.session = session
         self.project_lock = project_lock
         self.selected = selected
         self.cover = min(40, max(0, int(cover)))
+        self.duration = duration
+        self.font_size = min(64, max(18, int(font_size)))
         self.finished = threading.Event()
         self._mutex = threading.Lock()
         self._stopped = False
@@ -129,7 +131,11 @@ class VideoReview:
                     if not isinstance(body, dict):
                         raise ValueError('Dữ liệu yêu cầu không hợp lệ.')
                     if route == 'save':
-                        result = review.save(body['index'], body['text'], body['expected'])
+                        result = review.save(body['index'], body['text'], body['expected'], body['revision'])
+                    elif route == 'timeline':
+                        result = review.timeline(body)
+                    elif route == 'style':
+                        result = review.style(body['font_size'])
                     elif route == 'finish':
                         with review._mutex:
                             review.finished.set()
@@ -152,16 +158,42 @@ class VideoReview:
 
     def state(self):
         with self._mutex:
-            issues = set(self.session.rows(True))
-            return {'name': self.video.name, 'selected': self.selected, 'cover': self.cover,
-                    'saved': self.session.saved, 'cues': [
-                        {'start': c.start, 'end': c.end, 'text': c.text, 'zh': self.session.chinese(i), 'issue': i in issues}
-                        for i, c in enumerate(self.session.cues)]}
+            return self._state()
 
-    def save(self, index, text, expected):
+    def _state(self):
+        issues = set(self.session.rows(True))
+        return {'name': self.video.name, 'selected': self.selected, 'cover': self.cover,
+                'duration': self.duration, 'font_size': self.font_size,
+                'saved': self.session.saved, 'cues': [
+                    {'start': c.start, 'end': c.end, 'text': c.text, 'zh': self.session.chinese(i), 'issue': i in issues}
+                    for i, c in enumerate(self.session.cues)]}
+
+    def _require_revision(self, revision):
+        if self.finished.is_set():
+            raise ValueError('Phiên đã đóng.')
+        if type(revision) is not int or revision != self.session.saved:
+            raise ValueError('Phụ đề đã thay đổi ở cửa sổ khác. Hãy tải lại trang.')
+
+    def timeline(self, data):
+        with self._mutex:
+            self._require_revision(data['revision'])
+            with self.project_lock():
+                selected = self.session.edit_timeline(data['operation'], data, self.duration)
+            self.selected = selected
+            return self._state()
+
+    def style(self, font_size):
         with self._mutex:
             if self.finished.is_set():
                 raise ValueError('Phiên đã đóng.')
+            if type(font_size) is not int or not 18 <= font_size <= 64:
+                raise ValueError('Cỡ chữ phải từ 18 đến 64.')
+            self.font_size = font_size
+            return {'font_size': self.font_size}
+
+    def save(self, index, text, expected, revision):
+        with self._mutex:
+            self._require_revision(revision)
             if type(index) is not int or not 0 <= index < len(self.session.cues):
                 raise ValueError('Số câu không hợp lệ.')
             if self.session.cues[index].text != expected:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 import time
+import math
 import unicodedata
 from repair_subtitles import align, needs_repair
 
@@ -73,16 +74,21 @@ class ManualSession:
     def save(self, i, text):
         i = self._index(i)
         value = normalize(text)
+        updated = list(self.cues)
+        updated[i] = replace(updated[i], text=value)
+        return self._commit(updated)
+
+    def _commit(self, updated):
+        """Check all snapshots and persist one atomic change before mutating the session."""
         if self.source_path and self.source_path.read_bytes() != self.source_bytes:
             raise ValueError('Tệp nguồn đã thay đổi. Hãy mở lại dự án.')
         if (self.dest.read_bytes() if self.dest.exists() else None) != self.last:
             raise ValueError('Bản biên tập đã thay đổi. Hãy mở lại dự án.')
         if self.active_path != self.dest and self.active_path.read_bytes() != self.original:
             raise ValueError('Bản tự động đã thay đổi. Hãy mở lại dự án.')
-        if value == self.cues[i].text:
+        if updated == self.cues:
             return False
-        updated = list(self.cues)
-        updated[i] = replace(updated[i], text=value)
+        mapping = align(self.source, updated)
         if self.backup is None:
             backup = self.active_path.parent / f'manual-backup-{time.time_ns()}.srt'
             self.write_backup(backup, self.original.decode('utf-8-sig'))
@@ -90,5 +96,59 @@ class ManualSession:
         self.write_srt(self.dest, updated)
         self.last = self.dest.read_bytes()
         self.cues = updated
+        self.mapping = mapping
         self.saved += 1
         return True
+
+    def edit_timeline(self, operation, data, duration):
+        """Insert, retime, or split a Vietnamese cue; source timeline stays immutable."""
+        if not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0:
+            raise ValueError('Không xác định được thời lượng video.')
+        limit = round(duration * 1000)
+
+        def ms(key):
+            n = data[key]
+            if type(n) is not int or not 0 <= n <= limit:
+                raise ValueError('Mốc thời gian phải nằm trong video, chính xác đến mili giây.')
+            return n
+
+        def bounds():
+            a, b = ms('start'), ms('end')
+            if b <= a:
+                raise ValueError('Mốc kết thúc phải sau mốc bắt đầu.')
+            return a / 1000, b / 1000
+
+        def check_overlap(a, b, ignore=None):
+            for j, c in enumerate(self.cues):
+                if j != ignore and round(c.start * 1000) < round(b * 1000) and round(a * 1000) < round(c.end * 1000):
+                    raise ValueError(f'Trùng thời gian với câu {j+1}. Hãy chỉnh mốc hoặc tách câu đang có.')
+
+        updated = list(self.cues)
+        if operation == 'insert':
+            a, b = bounds()
+            check_overlap(a, b)
+            new = replace(self.cues[0], start=a, end=b, text=normalize(data['text']))
+            updated.append(new)
+        elif operation == 'retime':
+            i = self._index(data['index'])
+            a, b = bounds()
+            old = self.cues[i]
+            if (round(a * 1000), round(b * 1000)) != (round(old.start * 1000), round(old.end * 1000)):
+                check_overlap(a, b, i)
+            new = replace(old, start=a, end=b, text=normalize(data['text']))
+            updated[i] = new
+        elif operation == 'split':
+            i = self._index(data['index'])
+            old = self.cues[i]
+            at = ms('at')
+            if not round(old.start * 1000) < at < round(old.end * 1000) <= limit:
+                raise ValueError('Điểm tách phải nằm giữa câu đang chọn.')
+            left = replace(old, end=at / 1000, text=normalize(data['left']))
+            new = replace(old, start=at / 1000, text=normalize(data['right']))
+            updated[i:i+1] = [left, new]
+        else:
+            raise ValueError('Thao tác timeline không hợp lệ.')
+        updated.sort(key=lambda c: c.start)
+        selected = next(i for i, c in enumerate(updated) if c is new)
+        self._commit(updated)
+        return selected

@@ -206,13 +206,15 @@ class UI(unittest.TestCase):
                 def post(route,payload):
                     req=Request(url+route,data=json.dumps(payload).encode(),headers={'Origin':origin,'Content-Type':'application/json'})
                     with urlopen(req,timeout=3) as response: return json.load(response)
-                result=post('save',{'index':0,'text':'Bản sửa cùng video','expected':before[0].text})
+                result=post('save',{'index':0,'text':'Bản sửa cùng video','expected':before[0].text,'revision':state['saved']})
                 self.assertEqual(result['text'],'Bản sửa cùng video')
+                self.assertEqual(post('style',{'font_size':25})['font_size'],25)
                 self.assertTrue(post('finish',{})['ok'])
                 deadline=time.monotonic()+4
                 while d.winfo_exists() and time.monotonic()<deadline:
                     a.update(); time.sleep(.02)
                 self.assertFalse(d.winfo_exists())
+                self.assertEqual(a.v['font_size'].get(),'25')
                 self.assertEqual(a.cues[0].text,'Bản sửa cùng video')
                 self.assertEqual(a.cues[1:],before[1:])
                 self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])

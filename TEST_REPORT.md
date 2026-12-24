@@ -216,3 +216,8 @@ Ran 4 tests in 2.493s
 
 OK
 ```
+
+## Cỡ chữ và chỉnh timeline cùng video (24/12/2026)
+
+- Thêm cỡ chữ 18–64 theo chuẩn ASS PlayResY=720, điều chỉnh preview và áp dụng khi xuất; thêm mốc bắt đầu/kết thúc, tách và chèn cue với kiểm tra biên và overlap. Bảo toàn nguồn/auto/backup, tái tính ánh xạ chính xác, từ chối ghi bằng revision cũ. Không thay đổi pipeline nhận diện/dịch.
+- Thêm 4 bài offline (2 ManualSession, 2 HTTP), mở rộng kiểm thử Tk và Chrome trên video tổng hợp. Tổng dự kiến 149 bài offline + 1 Chrome trên mỗi hệ điều hành. Chờ CI thực tế. Không kiểm thử lại model AI, GPU, codec khác hoặc phim người dùng.
