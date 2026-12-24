@@ -234,6 +234,61 @@ class ContextTests(unittest.TestCase):
         self.run_rows(range(8),ask=ask,fallback=nllb,max_new_rows=4)
         self.assertEqual(fallback,[self.zh[0].text,self.zh[5].text]);self.assertTrue(self.state['complete'])
 
+    def test_rejected_existing_translations_do_not_stop_session(self):
+        before=list(self.vi)
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d:return raw('Notes')
+            if len(d['targets'])==1:return raw('BAD')
+            return response([{'id':r['id'],'vi':'BAD'} for r in d['targets']])
+        result=self.run_rows(range(12),ask=ask,issues=lambda z,v,d:['new warning'] if v=='BAD' else [])
+        self.assertEqual(result['reviewed'],12); self.assertFalse(result['stopped'])
+        self.assertEqual(result['failed_rows'],list(range(1,13)))
+        self.assertEqual(self.vi,before); self.assertTrue(self.state['complete'])
+
+    def test_bad_batch_format_adapts_for_remainder_of_session(self):
+        batches=[]; singles=[]; notes=[]
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d:return raw('Scene notes')
+            if len(d['targets'])>1:
+                batches.append(l); return raw('Khong dung dinh dang')
+            singles.append(d['targets'][0]['id']); notes.append(d['scene_notes']); return raw('Chao anh')
+        result=self.run_rows(range(16),ask=ask)
+        self.assertEqual(len(batches),2); self.assertEqual(singles,list(range(1,17)))
+        self.assertEqual(result['fixed'],16); self.assertTrue(all(n=='Scene notes' for n in notes))
+        self.assertTrue(any('chuyển hiệu đính từng câu' in l for l in self.logs))
+
+    def test_actual_untranslated_failures_still_stop_without_fallback(self):
+        for i in range(4):self.vi[i]=replace(self.vi[i],text=self.zh[i].text)
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d:return raw('Notes')
+            if len(d['targets'])==1:return raw(d['targets'][0]['zh'])
+            return response([{'id':r['id'],'vi':r['zh']} for r in d['targets']])
+        result=self.run_rows(range(8),ask=ask)
+        self.assertTrue(result['stopped']); self.assertEqual(result['reviewed'],4)
+        self.assertEqual(result['failed_rows'],[1,2,3,4]); self.assertFalse(self.state['complete'])
+
+    def test_resume_332_with_rejected_edits_then_pause_250(self):
+        self.zh=[Cue(i,i+.8,f'你好{i+1}') for i in range(600)]
+        self.vi=[replace(c,text=f'Loi cu {i+1}') for i,c in enumerate(self.zh)]
+        indices=list(range(600)); base=review.digest([1,review.cue_digest(self.zh),'qwen2.5:7b','auto','',{},False,''])
+        self.state={'signature':review.digest([base,indices]),'base_signature':base,'first_row':0,'last_row':599,
+            'digest':review.cue_digest(self.vi),'done':list(range(332)),'failed':[329,330,331],'fixed':[],
+            'nllb_fixed':[],'skipped':list(range(329)),'fallback_done':[],'notes':'Ghi chu cu','note_block':3,'complete':False}
+        before=list(self.vi); batch=[]; single=[]
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d:return raw('Notes')
+            if len(d['targets'])>1:batch.append(l);return raw('Bad format')
+            single.append(d['targets'][0]['id']);return raw('BAD')
+        result=self.run_rows(indices,max_new_rows=250,ask=ask,issues=lambda z,v,d:['new warning'] if v=='BAD' else [])
+        self.assertTrue(result['paused']); self.assertEqual(result['reviewed'],582)
+        self.assertEqual(single,list(range(333,583))); self.assertEqual(len(batch),2)
+        self.assertEqual(self.vi,before); self.assertEqual(result['failed'],253)
+        self.assertEqual(self.state['done'],list(range(582)))
+
     def test_file_backup_and_auto_preservation(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);zh=root/'auto.zh.srt';vi=root/'auto.vi.srt';state=root/'state.json'

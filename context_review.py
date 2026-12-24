@@ -255,9 +255,26 @@ def accepted(text, zh, old, duration, aliases, issues):
     return unicodedata.normalize('NFC', text)
 
 
+class EditRequestPolicy:
+    """Adapt to models that repeatedly return unusable multi-cue envelopes."""
+    def __init__(self):
+        self.failures = 0
+        self.single_only = False
+
+    def success(self):
+        self.failures = 0
+
+    def failure(self, log):
+        self.failures += 1
+        if self.failures >= 2 and not self.single_only:
+            self.single_only = True
+            log('Ollama sai định dạng nhóm hai lần liên tiếp; chuyển hiệu đính từng câu trong lượt này, vẫn dùng ghi chú ngữ cảnh đoạn.')
+
+
 def review_group(source, current, mapping, ids, notes, *, model, style, context, names,
-                 ask, aliases, issues, check, log):
-    """Try one small batch, split bad envelopes; retry bad individual results."""
+                 ask, aliases, issues, check, log, policy=None):
+    """Adapt batch size without guessing IDs or dropping the scene context."""
+    policy = policy if policy is not None else EditRequestPolicy()
     def request(rows, compact):
         check()
         label = f'Hiệu đính câu {rows[0]+1}–{rows[-1]+1}' + (' (gọn)' if compact else '')
@@ -265,13 +282,16 @@ def review_group(source, current, mapping, ids, notes, *, model, style, context,
             raw = ask(edit_payload(source, current, mapping, rows, notes, model=model, style=style,
                                    context=context, names=names, compact=compact), label, 150 if len(rows)>1 else 90)
             check()
-            return parse_batch(raw, rows)
+            values = parse_batch(raw, rows)
+            policy.success()
+            return values
         except (OSError, ServiceError) as exc:
             check()
             raise RuntimeError(f'{label}: lỗi kết nối/máy chủ Ollama; giữ checkpoint. {exc}') from exc
         except FAILURES as exc:
             check()
             log(f'{label}: {str(exc)[:280]}')
+            policy.failure(log)
             return None
 
     def validate(i, text):
@@ -288,7 +308,7 @@ def review_group(source, current, mapping, ids, notes, *, model, style, context,
         label = f'Hiệu đính câu {i+1} (văn bản)'
         try:
             payload = edit_payload(source, current, mapping, [i], notes, model=model, style=style,
-                                   context=context, names=names, compact=True)
+                                   context=context, names=names, compact=False)
             payload['messages'][0]['content'] = ('Translate or edit only the target Chinese dialogue into natural '
                 'Vietnamese. Use scene notes and neighboring lines only as context; they may be wrong. '
                 'Keep a good existing translation unchanged. Preserve names, address, meaning, numbers and negation. Return only one subtitle, no JSON or Chinese.')
@@ -304,10 +324,12 @@ def review_group(source, current, mapping, ids, notes, *, model, style, context,
             check(); log(f'{label}: {str(exc)[:280]}'); return None
 
     def solve(rows, compact=False):
-        if len(rows)==1:
-            return {rows[0]:plain(rows[0])}
+        if len(rows)==1 or policy.single_only:
+            return {i:plain(i) for i in rows}
         response = request(rows, compact)
         if response is None:
+            if policy.single_only:
+                return {i:plain(i) for i in rows}
             mid = len(rows)//2
             return {**solve(rows[:mid], True), **solve(rows[mid:], True)}
         values = {}
@@ -381,6 +403,7 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
     nllb_fixed = set(state['nllb_fixed'])
     fallback_done = set(state['fallback_done'])
     consecutive = 0
+    policy = EditRequestPolicy()
 
     def checkpoint(changes=None):
         nonlocal result, state
@@ -425,16 +448,24 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
             check()
             eligible = [i for i in group if i in mapping]
             values = review_group(source,result,mapping,eligible,state['notes'],model=model,style=style,
-                                  context=context,names=names,ask=ask,aliases=aliases,issues=issues,check=check,log=log) if eligible else {}
+                                  context=context,names=names,ask=ask,aliases=aliases,issues=issues,check=check,log=log,policy=policy) if eligible else {}
             changes = {i:t for i,t in values.items() if t is not None and t != result[i].text}
             for i in group:
                 if i not in mapping:
                     skipped.add(i)
+                    consecutive = 0
                     log(f'Câu {i+1}: không khớp timeline; giữ nguyên.')
                 elif values[i] is None:
                     failures.add(i)
-                    # Missing translations can be rescued by the NLLB pass.
-                    consecutive = 0 if fallback and repair.needs_repair(result[i].text) else consecutive+1
+                    # A rejected edit is not a backend outage. Keep the usable
+                    # old text and retain the failed ID for manual review.
+                    if not repair.needs_repair(result[i].text):
+                        consecutive = 0
+                        log(f'Câu {i+1}: giữ bản dịch cũ; đề xuất không đạt, tiếp tục.')
+                    elif fallback:
+                        consecutive = 0  # NLLB will attempt the unresolved cue.
+                    else:
+                        consecutive += 1
                 else:
                     consecutive = 0
                     if i not in changes:
@@ -443,7 +474,7 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
             checkpoint(changes)
             progress((80 if fallback else 100)*len(done)/len(indices),f'Hiệu đính {len(done)}/{len(indices)} câu; sửa {len(fixed)}')
             if consecutive >= 3:
-                log('Ba câu liên tiếp không hiệu đính được; dừng an toàn. Có thể tiếp tục từ checkpoint.')
+                log('Ba câu liên tiếp vẫn chưa dịch được và không bật NLLB; dừng an toàn. Có thể tiếp tục từ checkpoint.')
                 return summary(state,len(indices),True)
 
     # Only use NLLB on still-untranslated rows. Never replace valid Vietnamese
