@@ -301,7 +301,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | 2.1.0 RC1 — biên tập cùng video (nhánh thử) | Bàn biên tập loopback, phát phim gốc, tua theo câu, lặp ngữ cảnh, xem trước chữ Việt và lưu từng câu. | 5/5 test giao thức đạt trên Linux; kiểm tra cú pháp đạt; chưa xác minh phát video/tiếng, test tích hợp đầy đủ và Windows. |
 
-| 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | 145/145 bài offline Linux đạt. Smoke test Chrome lần đầu vướng CSP của harness; đã sửa harness, chờ chạy lại cả hai hệ điều hành. |
+| 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | 145/145 bài offline Linux đạt; Windows lần đầu 143/145, hai lỗi so sánh đường dẫn 8.3. Đã sửa bài test đường dẫn và harness CSP, chờ CI chạy lại. |
 
 ## 9. Quy định cập nhật tài liệu
 

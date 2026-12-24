@@ -135,6 +135,8 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 
 - CI Ubuntu, Python 3.12.16, lần chạy [51541077949](https://github.com/tbao4151/translate_film/actions/runs/51541077949): toàn bộ 145/145 bài offline đạt, 11,955 giây, không skip. Smoke test Chrome mở được localhost nhưng lỗi tại Playwright wait_for_function do cơ chế eval bị CSP từ chối. Thay wait_for_function bằng polling từ Python qua page.evaluate; không thay CSP hoặc logic ứng dụng. Chưa xác nhận playback cho đến khi chạy lại.
 
+- CI Windows lần chạy [51541077173](https://github.com/tbao4151/translate_film/actions/runs/51541077173): 143/145 bài đạt, 2 bài thất bại (20,189 giây), không skip. Hai lỗi tại test_chunk_checkpoint_cancel_resume và test_project_listing do cùng đường dẫn được biểu diễn dạng 8.3 (RUNNER~1) và dạng đầy đủ (runneradmin). Sửa hai assertion dùng Path.samefile để xác minh chính xác cùng đối tượng trên hệ thống tệp, không thay đổi engine, cơ chế checkpoint hoặc đường dẫn lưu dự án. Các bài mới của bàn biên tập đều đạt. Smoke test Chrome Windows chưa chạy do bộ offline thất bại; sẽ chạy lại trong CI.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
