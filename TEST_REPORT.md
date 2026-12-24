@@ -133,6 +133,8 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Chạy lại `python -m unittest -v test_video_review` trong container Linux Python 3.13.5: 5/5 đạt, không skip (0,557 giây). Chạy lại browser_check.py bằng Chromium: vẫn bị chính sách môi trường chặn loopback (ERR_BLOCKED_BY_ADMINISTRATOR); quyền GitHub admin/push đã được xác nhận và không liên quan hạn chế này.
 - Bổ sung workflow GitHub Actions cho Ubuntu và Windows, dùng video tổng hợp và model giả lập. `test_video_review_browser.py` yêu cầu Chrome + Playwright, thử giải mã tín hiệu audio thực, tua/lặp/overlay và lưu SRT qua HTTP. Chưa có kết quả CI tại thời điểm commit. Không tuyên bố đã kiểm thử phát phim người dùng.
 
+- CI Ubuntu, Python 3.12.16, lần chạy [51541077949](https://github.com/tbao4151/translate_film/actions/runs/51541077949): toàn bộ 145/145 bài offline đạt, 11,955 giây, không skip. Smoke test Chrome mở được localhost nhưng lỗi tại Playwright wait_for_function do cơ chế eval bị CSP từ chối. Thay wait_for_function bằng polling từ Python qua page.evaluate; không thay CSP hoặc logic ứng dụng. Chưa xác nhận playback cho đến khi chạy lại.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

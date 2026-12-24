@@ -2,12 +2,23 @@
 import hashlib
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 import engine
 from manual_subtitles import ManualSession
 from video_review import VideoReview
+
+
+def wait_for(page, expression, timeout=15):
+    """Poll via DevTools evaluation rather than in-page eval, which CSP rejects."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if page.evaluate(expression):
+            return
+        time.sleep(.05)
+    raise AssertionError(f'Browser condition timed out: {expression}')
 
 
 class BrowserReview(unittest.TestCase):
@@ -44,10 +55,10 @@ class BrowserReview(unittest.TestCase):
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(review.url)
-                    page.wait_for_function("document.querySelector('video').readyState>=2 && document.querySelector('#overlay').textContent==='Bản dịch'")
+                    wait_for(page, "() => document.querySelector('video').readyState>=2 && document.querySelector('#overlay').textContent==='Bản dịch'")
                     self.assertAlmostEqual(page.locator('video').evaluate('(v)=>v.currentTime'), 2.53, delta=.15)
                     page.locator('#edit').fill('Giám đốc Lục')
-                    page.wait_for_function("document.querySelector('#overlay').textContent==='Giám đốc Lục'")
+                    wait_for(page, "() => document.querySelector('#overlay').textContent==='Giám đốc Lục'")
                     # A decoded non-silent signal verifies the source audio, not just a volume control.
                     page.evaluate("""async () => {
                       const video = document.querySelector('video');
@@ -59,31 +70,31 @@ class BrowserReview(unittest.TestCase):
                       await audioContext.resume();
                     }""")
                     page.locator('#segment').click()
-                    page.wait_for_function("""() => {
+                    wait_for(page, """() => {
                       const v = document.querySelector('video');
                       const samples = new Float32Array(analyser.fftSize);
                       analyser.getFloatTimeDomainData(samples);
                       return !v.paused && v.currentTime > 2.5 && !v.muted &&
                              samples.some(x => Math.abs(x) > 0.005);
                     }""")
-                    page.wait_for_function("document.querySelector('video').paused && document.querySelector('video').currentTime>=4.1")
+                    wait_for(page, "() => document.querySelector('video').paused && document.querySelector('video').currentTime>=4.1")
                     page.locator('#cover').check()
                     self.assertEqual(page.locator('#mask').evaluate('(m)=>getComputedStyle(m).display'), 'block')
                     page.locator('#save').click()
-                    page.wait_for_function("document.querySelector('#saved').textContent.includes('1 lượt')")
+                    wait_for(page, "() => document.querySelector('#saved').textContent.includes('1 lượt')")
                     self.assertEqual(engine.read_srt(session.dest)[1].text, 'Giám đốc Lục')
                     page.locator('#prev').click()
-                    page.wait_for_function("document.querySelector('#heading').textContent.startsWith('Câu 1 /') && document.querySelector('#overlay').textContent==='Chào cô'")
+                    wait_for(page, "() => document.querySelector('#heading').textContent.startsWith('Câu 1 /') && document.querySelector('#overlay').textContent==='Chào cô'")
                     page.locator('#edit').fill('Xin chào')
                     page.locator('#saveNext').click()
-                    page.wait_for_function("document.querySelector('#heading').textContent.startsWith('Câu 2 /')")
+                    wait_for(page, "() => document.querySelector('#heading').textContent.startsWith('Câu 2 /')")
                     page.locator('#loop').check()
                     page.locator('#segment').click()
-                    page.wait_for_function("!document.querySelector('video').paused && document.querySelector('video').currentTime>3.9")
-                    page.wait_for_function("!document.querySelector('video').paused && document.querySelector('video').currentTime<2.8")
+                    wait_for(page, "() => !document.querySelector('video').paused && document.querySelector('video').currentTime>3.9")
+                    wait_for(page, "() => !document.querySelector('video').paused && document.querySelector('video').currentTime<2.8")
                     page.locator('#play').click()
                     page.locator('#finish').click()
-                    page.wait_for_function("document.querySelector('main').textContent.includes('Đã kết thúc phiên')")
+                    wait_for(page, "() => document.querySelector('main').textContent.includes('Đã kết thúc phiên')")
                     self.assertTrue(review.finished.is_set())
                     self.assertFalse(errors, errors)
                     browser.close()
