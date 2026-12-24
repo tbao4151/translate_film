@@ -223,3 +223,5 @@ OK
 - Thêm 4 bài offline (2 ManualSession, 2 HTTP), mở rộng kiểm thử Tk và Chrome trên video tổng hợp. Tổng dự kiến 149 bài offline + 1 Chrome trên mỗi hệ điều hành. Chờ CI thực tế. Không kiểm thử lại model AI, GPU, codec khác hoặc phim người dùng.
 
 - Cải thiện chọn câu tại playhead không tua lại; tách tự chọn cue đang phát khi ô sửa đang ở câu khác, giữ xác nhận bản nháp. Mở rộng Chrome test cho trường hợp lệch câu đang phát/câu đang chọn.
+
+- CI lần đầu [51556382160](https://github.com/tbao4151/translate_film/actions/runs/51556382160), Ubuntu: 149/149 offline, 11,558 giây, không skip. Chrome thao tác thêm/tách/sửa mốc và cỡ chữ xong nhưng phát sinh pageerror khi kết thúc: ResizeObserver đọc control đã bị tháo. Thêm kiểm tra closed và disconnect observer trước khi thay DOM, dọn segment. Chờ kết quả CI của commit sửa.

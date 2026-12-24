@@ -306,7 +306,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | CI xanh cả Windows/Linux; đã sửa hai assertion đường dẫn 8.3 và harness CSP mà không thay logic sản phẩm. |
 
-| 2.1.0 RC1 — cỡ chữ và timeline | Cỡ chữ preview/MP4, sửa mốc thời gian, thêm câu trong khoảng trống, tách câu tại vị trí phát; kiểm tra chồng thời gian và revision. | Đang chạy CI Windows/Linux, chưa có kết quả cho bản mới. |
+| 2.1.0 RC1 — cỡ chữ và timeline | Cỡ chữ preview/MP4, sửa mốc thời gian, thêm câu trong khoảng trống, tách câu tại vị trí phát; kiểm tra chồng thời gian và revision. | Linux lần đầu 149/149 offline; sửa lỗi callback kích cỡ chữ sau khi kết thúc phiên, chờ CI lại. |
 
 ## 9. Quy định cập nhật tài liệu
 
