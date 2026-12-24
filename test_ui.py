@@ -73,7 +73,7 @@ class UI(unittest.TestCase):
         from tkinter import ttk
         a=self.app; a.load_project(self.root/'project.json'); a.update()
         revision=a.project[0]; edited=revision/'edited.vi.srt'; prior=edited.read_bytes() if edited.exists() else None
-        auto=Path(a.project[2]['vi']); original=auto.read_bytes(); before=list(a.cues); requests=[]
+        auto=Path(a.project[2]['vi']); original=auto.read_bytes(); before=list(a.cues); requests=[]; fallback_calls=[]
         try:
             a.tree.selection_set('0','2'); a.update()
             a.repair_button.invoke(); a.update()
@@ -84,15 +84,21 @@ class UI(unittest.TestCase):
             button=next(w for w in walk(d) if isinstance(w,ttk.Button) and w.cget('text')=='Bắt đầu dịch lại')
             def reply(req,job,label,timeout):
                 data=json.loads(json.loads(req.data)['messages'][1]['content']); requests.append(data['translate_only'])
-                return {'done':True,'done_reason':'stop','message':{'content':'Đã dịch chọn lọc'}}
-            with patch('engine.preflight'),patch('engine.ollama_response',side_effect=reply),patch('app.messagebox.showinfo'),patch('app.messagebox.showerror') as error:
+                return {'done':True,'done_reason':'stop','message':{'content':data['translate_only'] if data['translate_only']==a.zh[2].text else 'Đã dịch chọn lọc'}}
+            class Fallback:
+                def __init__(self,s,g,j):
+                    assert s.translator=='nllb' and s.translation_device=='cpu'
+                def run(self,cues,start,end,job):
+                    fallback_calls.append(cues[start].text); return ['Đã dịch dự phòng']
+                def close(self): fallback_calls.append('closed')
+            with patch('engine.preflight'),patch('engine.ollama_response',side_effect=reply),patch('engine.NLLBTranslator',Fallback),patch('app.messagebox.showinfo'),patch('app.messagebox.showerror') as error:
                 button.invoke()
                 deadline=time.monotonic()+8
                 while a.worker and time.monotonic()<deadline: a.update(); time.sleep(.03)
                 a.update()
                 self.assertIsNone(a.worker); self.assertFalse(error.called)
-            self.assertEqual(requests,[a.zh[0].text,a.zh[2].text])
-            self.assertEqual(a.cues[0].text,'Đã dịch chọn lọc'); self.assertEqual(a.cues[2].text,'Đã dịch chọn lọc')
+            self.assertEqual(requests,[a.zh[0].text,a.zh[2].text,a.zh[2].text]); self.assertEqual(fallback_calls,[a.zh[2].text,'closed'])
+            self.assertEqual(a.cues[0].text,'Đã dịch chọn lọc'); self.assertEqual(a.cues[2].text,'Đã dịch dự phòng')
             self.assertEqual(a.cues[1],before[1]); self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
             self.assertEqual(auto.read_bytes(),original); self.assertTrue(edited.exists()); self.assertTrue(list(revision.glob('repair-backup-*.srt')))
         finally:

@@ -26,7 +26,8 @@ class RepairTests(unittest.TestCase):
         return repair_rows(self.zh, self.vi if current is None else current, rows,
                            model='qwen2.5:7b', style='modern', context='', names={'\u5c11\u7237':'Thieu gia'},
                            ask=ask, save=lambda c:self.saved.append(c), check=kwargs.get('check',lambda:None),
-                           log=lambda s:None, progress=lambda *a:None)
+                           log=lambda s:None, progress=lambda *a:None,
+                           strategy=kwargs.get('strategy','ollama'), fallback=kwargs.get('fallback'))
 
     def test_scope(self):
         self.assertEqual(select_rows(self.vi,'errors'),[1,3])
@@ -61,6 +62,55 @@ class RepairTests(unittest.TestCase):
         summary=self.run_rows([1,3],ask)
         self.assertEqual(summary['fixed'],1); self.assertEqual(summary['failed'],1)
         self.assertEqual(len(self.requests),3); self.assertEqual(self.saved[-1][1],self.vi[1])
+
+    def test_hybrid_only_falls_back_on_failed_rows(self):
+        calls=[]; fallback_calls=[]
+        def ask(payload,*a):
+            text=json.loads(payload['messages'][1]['content'])['translate_only']
+            calls.append(text)
+            return response(text if text==self.zh[1].text else 'Cảm ơn')
+        def fallback(text):
+            fallback_calls.append(text)
+            self.assertEqual(len(self.saved),1)  # successful primary was already published
+            return 'Thiếu gia'
+        summary=self.run_rows([1,3],ask,strategy='hybrid',fallback=fallback)
+        self.assertEqual(calls,[self.zh[1].text,self.zh[1].text,self.zh[3].text])
+        self.assertEqual(fallback_calls,[self.zh[1].text])
+        self.assertEqual(summary['fixed'],2); self.assertEqual(summary['nllb_fixed'],1)
+        self.assertEqual(summary['nllb_rows'],[2]); self.assertEqual(summary['failed'],0)
+        self.assertEqual(self.saved[-1][0],self.vi[0]); self.assertEqual(self.saved[-1][2],self.vi[2])
+        self.assertEqual([c.text for c in self.saved[-1]],['Xin chao','Thiếu gia','Tam biet','Cảm ơn'])
+        self.assertEqual([(c.start,c.end) for c in self.saved[-1]],[(c.start,c.end) for c in self.vi])
+
+    def test_hybrid_does_not_load_fallback_when_primary_succeeds(self):
+        summary=self.run_rows([1,3],lambda *a:response('Được rồi'),strategy='hybrid',fallback=lambda *a:self.fail('unnecessary NLLB'))
+        self.assertEqual(summary['fixed'],2); self.assertEqual(summary['nllb_fixed'],0)
+
+    def test_nllb_only_skips_ollama_and_rejects_chinese(self):
+        summary=self.run_rows([1,3],lambda *a:self.fail('Ollama not selected'),strategy='nllb',fallback=lambda text:text if text==self.zh[1].text else 'Cảm ơn')
+        self.assertEqual(summary['fixed'],1); self.assertEqual(summary['failed'],1)
+        self.assertEqual(summary['nllb_rows'],[4]); self.assertEqual(self.saved[-1][1],self.vi[1])
+
+    def test_hybrid_circuit_breaker_switches_to_nllb(self):
+        calls=[]
+        def unavailable(*a):
+            calls.append(1); raise OSError('server unavailable')
+        summary=self.run_rows(range(4),unavailable,strategy='hybrid',fallback=lambda t:'Được rồi')
+        self.assertEqual(len(calls),6); self.assertEqual(summary['fixed'],4)
+        self.assertEqual(summary['nllb_rows'],[1,2,3,4]); self.assertFalse(summary['stopped'])
+
+    def test_nllb_circuit_breaker_keeps_remaining_rows(self):
+        summary=self.run_rows(range(4),lambda *a:self.fail('Ollama not selected'),strategy='nllb',fallback=lambda t:t)
+        self.assertEqual(summary['fixed'],0); self.assertEqual(summary['failed'],3)
+        self.assertTrue(summary['stopped']); self.assertEqual(summary['remaining'],1)
+        self.assertFalse(self.saved)
+
+    def test_fallback_disk_failure_does_not_get_swallowed(self):
+        with self.assertRaisesRegex(OSError,'disk full'):
+            repair_rows(self.zh,self.vi,[1],model='qwen2.5:7b',style='auto',context='',names={},
+                        ask=lambda *a:self.fail('Ollama not selected'),strategy='nllb',fallback=lambda t:'Thiếu gia',
+                        save=lambda c:(_ for _ in ()).throw(OSError('disk full')),
+                        check=lambda:None,log=lambda *a:None,progress=lambda *a:None)
 
     def test_timeline_edits_and_duplicate_are_skipped(self):
         edited=list(self.vi); edited[1]=dataclasses.replace(edited[1],start=1.2)

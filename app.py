@@ -299,6 +299,7 @@ class App(tk.Tk):
                         elif typ=='render': self.log_line('Video: '+str(result)); self.status.set('Đã xuất video · '+str(result)); self.show('editor'); messagebox.showinfo('Hoàn tất','Đã xuất: '+str(result),parent=self)
                         elif typ=='repair':
                             msg=f'Đã sửa {result["fixed"]} câu; {result["failed"]} chưa sửa được; {result["skipped"]} giữ nguyên.'
+                            if result.get('nllb_fixed',0): msg+=f' NLLB đã sửa {result["nllb_fixed"]} câu; nên rà soát bản dịch dự phòng.'
                             if result['stopped']: msg+=f' Dừng an toàn, còn {result["remaining"]} câu chưa xử lý.'
                             if result.get('backup'): self.log_line('Bản sao lưu: '+result['backup'])
                             self.log_line(msg); self.status.set(msg); self.show('editor')
@@ -447,7 +448,7 @@ class App(tk.Tk):
         if not self.ensure_saved(): return
         selected=sorted(int(i) for i in self.tree.selection())
         errors=repair.select_rows(self.cues,'errors')
-        d=tk.Toplevel(self); d.title('Dịch lại chọn lọc'); d.geometry('600x455'); d.configure(bg=BG); d.transient(self); d.grab_set()
+        d=tk.Toplevel(self); d.title('Dịch lại chọn lọc'); d.geometry('600x535'); d.configure(bg=BG); d.transient(self); d.grab_set()
         f=ttk.Frame(d,padding=18); f.pack(fill='both',expand=True)
         self.label(f,'Dịch lại theo ngữ cảnh','Heading.TLabel').pack(anchor='w')
         self.label(f,'Chỉ thay câu được chọn. Dùng lời thoại gốc và các câu trước/sau; giữ nguyên thời gian và bản dịch tự động.', 'Muted.TLabel',wraplength=550).pack(anchor='w',pady=(6,12))
@@ -458,24 +459,47 @@ class App(tk.Tk):
         first=tk.StringVar(value=str(selected[0]+1 if selected else 1)); last=tk.StringVar(value=str(selected[-1]+1 if selected else 1))
         self.label(rr,'Từ câu').pack(side='left'); ttk.Entry(rr,textvariable=first,width=9).pack(side='left',padx=8)
         self.label(rr,'Đến câu').pack(side='left'); ttk.Entry(rr,textvariable=last,width=9).pack(side='left',padx=8)
+        rr=ttk.Frame(f); rr.pack(fill='x',pady=6); self.label(rr,'Bộ dịch').pack(side='left')
+        modes={'Kết hợp Ollama + NLLB':'hybrid','Chỉ Ollama':'ollama','Chỉ NLLB (CPU)':'nllb'}
+        method=tk.StringVar(value='Kết hợp Ollama + NLLB')
+        ttk.Combobox(rr,textvariable=method,values=tuple(modes),state='readonly').pack(side='left',fill='x',expand=True,padx=(12,0))
         rr=ttk.Frame(f); rr.pack(fill='x',pady=6); self.label(rr,'Model Ollama').pack(side='left')
         model=tk.StringVar(value=self.v['ollama_model'].get()); ttk.Entry(rr,textvariable=model).pack(side='left',fill='x',expand=True,padx=(12,0))
-        self.label(f,'Ctrl/Shift để chọn nhiều dòng trước khi mở hộp này. Kết quả hợp lệ được lưu ngay vào edited.vi.srt, có bản sao lưu trước khi sửa. Câu lỗi giữ nguyên; không nhận diện lại phim.', 'Muted.TLabel',wraplength=550).pack(anchor='w',pady=10)
+        self.label(f,'Kết hợp: ưu tiên Ollama, dùng NLLB CPU cho câu còn lỗi; rà soát bản dịch dự phòng. Kết quả lưu ngay vào edited.vi.srt, có bản sao lưu; không nhận diện lại phim. Ctrl/Shift chọn nhiều dòng.', 'Muted.TLabel',wraplength=550).pack(anchor='w',pady=10)
         def start():
             try:
                 chosen=scope.get()
                 rows=repair.select_rows(self.cues,chosen,selected=selected,first=int(first.get()) if chosen=='range' else None,last=int(last.get()) if chosen=='range' else None)
                 if not rows:
                     messagebox.showinfo('Dịch lại chọn lọc','Không có câu phù hợp trong phạm vi này.',parent=d); return
-                s=dataclasses.replace(self.settings(),translator='ollama',ollama_model=model.get().strip(),review_mode='off',mode='srt')
+                strategy=modes[method.get()]
+                s=dataclasses.replace(self.settings(),translator='nllb' if strategy=='nllb' else 'ollama',
+                    ollama_model=model.get().strip(),review_mode='off',grouping='off',mode='srt')
                 s.validate()
                 root,video,meta=self.project; source=Path(meta['zh']); active=Path(self.active_srt)
                 expected_zh=list(self.zh); expected_vi=list(self.cues)
                 reload_path=self.project_file
                 lock_root=root.parent.parent if root.parent.name=='revisions' else root
                 def run(j):
-                    engine.preflight(str(video),s,j,translation_only=True)
+                    if strategy!='nllb': engine.preflight(str(video),s,j,translation_only=True)
                     glossary=engine.load_glossary(s.glossary)
+                    nllb=None; load_error=None
+                    def fallback(text):
+                        nonlocal nllb,load_error
+                        j.check()
+                        if load_error is not None: raise RuntimeError(load_error)
+                        if nllb is None:
+                            ns=dataclasses.replace(s,translator='nllb',translation_device='cpu',review_mode='off',grouping='off')
+                            try:
+                                ns.validate(); engine.preflight(str(video),ns,j,translation_only=True)
+                                nllb=engine.NLLBTranslator(ns,glossary,j)
+                            except engine.Cancelled: raise
+                            except Exception as exc:
+                                load_error='Không nạp được NLLB CPU: '+str(exc)[:300]
+                                raise RuntimeError(load_error) from exc
+                        values=nllb.run([engine.Cue(0,1,text)],0,1,j)
+                        if len(values)!=1: raise ValueError('NLLB trả sai số câu.')
+                        return values[0]
                     def ask(payload,label,timeout):
                         req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode('utf-8'),headers={'Content-Type':'application/json'})
                         try:
@@ -483,11 +507,15 @@ class App(tk.Tk):
                         except urllib.error.HTTPError as exc:
                             detail=exc.read(2048).decode('utf-8','replace'); exc.close()
                             raise RuntimeError(f'HTTP {exc.code}: {detail[:400]}') from exc
-                    with engine.project_lock(lock_root):
-                        return repair.repair_file(source,active,expected_zh,expected_vi,rows,
-                            read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text,
-                            model=s.ollama_model,style=s.dialogue_style,context=s.film_context,names=glossary['names'],
-                            ask=ask,check=j.check,log=j.log,progress=j.progress,aliases=lambda t:engine.replace_aliases(t,glossary))
+                    try:
+                        with engine.project_lock(lock_root):
+                            return repair.repair_file(source,active,expected_zh,expected_vi,rows,
+                                read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text,
+                                model=s.ollama_model,style=s.dialogue_style,context=s.film_context,names=glossary['names'],
+                                ask=ask,check=j.check,log=j.log,progress=j.progress,aliases=lambda t:engine.replace_aliases(t,glossary),
+                                strategy=strategy,fallback=fallback if strategy!='ollama' else None)
+                    finally:
+                        if nllb is not None: nllb.close()
                 self.repair_reload=(reload_path,self.only_issues.get())
                 d.destroy(); self.launch(run,'repair'); self.show('log')
             except Exception as exc: messagebox.showerror('Dịch lại chọn lọc',str(exc),parent=d)

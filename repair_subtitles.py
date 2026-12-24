@@ -93,65 +93,133 @@ def clean_reply(raw, source):
     text = re.sub(r'^(?:B\u1ea3n d\u1ecbch(?: ti\u1ebfng Vi\u1ec7t)?|D\u1ecbch|Translation|Vietnamese)\s*:\s*', '', text, count=1, flags=re.I).strip()
     if len(text) >= 2 and (text[0], text[-1]) in {('"','"'), ('\u201c','\u201d')}:
         text = text[1:-1].strip()
-    if (needs_repair(text) or any(c in text for c in '\r\n{}') or text.startswith(('[','```'))
-            or len(text) > max(180, min(600, len(source)*8+80))):
-        raise ValueError('Invalid Vietnamese subtitle')
+    if needs_repair(text):
+        raise ValueError('Invalid Vietnamese subtitle: empty, untranslated or contains Han characters')
+    if any(c in text for c in '\r\n{}') or text.startswith(('[','```')):
+        raise ValueError('Invalid Vietnamese subtitle: unexpected multiline or markup')
+    if len(text) > max(180, min(600, len(source)*8+80)):
+        raise ValueError('Invalid Vietnamese subtitle: too long')
     return ' '.join(text.split())
 
 
 def repair_rows(source, current, indices, *, model, style, context, names, ask, save,
-                check, log, progress, aliases=lambda text: text):
-    """Replace only selected rows, save after each accepted result, keep failed originals."""
+                check, log, progress, aliases=lambda text: text, strategy='ollama', fallback=None):
+    """Two separate passes; NLLB is loaded only for unresolved, aligned rows.
+
+    fallback receives original Chinese text and returns a translated string (with
+    its own glossary handling). It never receives the failed model response.
+    """
+    if strategy not in ('ollama', 'hybrid', 'nllb') or (strategy != 'ollama' and fallback is None):
+        raise ValueError('Invalid repair strategy or missing NLLB fallback')
     result = list(current)
     indices = sorted(set(indices))
     if any(type(i) is not int or i < 0 or i >= len(result) for i in indices):
         raise ValueError('Invalid repair indices')
     mapping = align(source, result)
     fixed = failed = skipped = consecutive = 0
-    for n, i in enumerate(indices, 1):
+    nllb_rows = []
+
+    def summary(remaining=0, stopped=False):
+        out = dict(fixed=fixed, failed=failed, skipped=skipped, remaining=remaining, stopped=stopped)
+        if strategy != 'ollama':
+            out.update(nllb_fixed=len(nllb_rows), nllb_rows=list(nllb_rows))
+        return out
+
+    def commit(i, candidate, backend):
+        nonlocal result, fixed, skipped
         check()
-        if i not in mapping:
+        if candidate == result[i].text:
             skipped += 1
-            log(f'C\u00e2u {i+1}: kh\u00f4ng kh\u1edbp timeline ngu\u1ed3n; gi\u1eef nguy\u00ean.')
-            progress(n*100/len(indices), f'\u0110\u00e3 ki\u1ec3m tra {n}/{len(indices)} c\u00e2u')
-            continue
-        source_text = source[mapping[i]].text
-        candidate = None
-        for compact in (False, True):
-            check()
-            try:
-                payload = payload_for(source, result, mapping, i, model, style, context, names, compact)
-                raw = ask(payload, f'D\u1ecbch l\u1ea1i c\u00e2u {i+1}' + (' (ng\u1eef c\u1ea3nh g\u1ecdn)' if compact else ''), 90)
-                candidate = aliases(clean_reply(raw, source_text))
-                if needs_repair(candidate):
-                    raise ValueError('Invalid Vietnamese subtitle after glossary')
-                break
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-                check()  # cancellation remains a cancellation, not an invalid cue
-                candidate = None
-                log(f'C\u00e2u {i+1}: {str(exc)[:400]}')
-        if candidate is None:
-            failed += 1
-            consecutive += 1
-            log(f'C\u00e2u {i+1}: ch\u01b0a s\u1eeda \u0111\u01b0\u1ee3c, gi\u1eef b\u1ea3n hi\u1ec7n t\u1ea1i.')
-            if consecutive >= 3:
-                return {'fixed': fixed, 'failed': failed, 'skipped': skipped,
-                        'remaining': len(indices)-n, 'stopped': True}
+            log(f'Câu {i+1}: bản dịch không thay đổi ({backend}).')
+            return
+        updated = list(result)
+        updated[i] = replace(result[i], text=candidate)
+        save(updated)  # never catch a disk failure as a translation failure
+        result = updated
+        fixed += 1
+        if backend == 'NLLB':
+            nllb_rows.append(i+1)
+        log(f'Câu {i+1}: đã sửa và lưu ({backend}).')
+
+    eligible = []
+    for i in indices:
+        check()
+        if i in mapping:
+            eligible.append(i)
         else:
-            consecutive = 0
-            if candidate != result[i].text:
+            skipped += 1
+            log(f'Câu {i+1}: không khớp timeline nguồn; giữ nguyên.')
+    if not eligible:
+        progress(100, 'Không có câu khớp nguồn.')
+        return summary()
+
+    pending = list(eligible) if strategy == 'nllb' else []
+    if strategy != 'nllb':
+        for n, i in enumerate(eligible, 1):
+            check()
+            source_text = source[mapping[i]].text
+            candidate = None
+            for compact in (False, True):
                 check()
-                updated = list(result)
-                updated[i] = replace(result[i], text=candidate)
-                save(updated)  # publish atomically before updating local history
-                result = updated
-                fixed += 1
-                log(f'C\u00e2u {i+1}: \u0111\u00e3 s\u1eeda v\u00e0 l\u01b0u.')
+                try:
+                    payload = payload_for(source, result, mapping, i, model, style, context, names, compact)
+                    if strategy == 'hybrid':
+                        payload['keep_alive'] = '15s'
+                    raw = ask(payload, f'Dịch lại câu {i+1}' + (' (ngữ cảnh gọn)' if compact else ''), 90)
+                    candidate = aliases(clean_reply(raw, source_text))
+                    if needs_repair(candidate):
+                        raise ValueError('Invalid Vietnamese subtitle after glossary')
+                    break
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                    check()
+                    candidate = None
+                    log(f'Câu {i+1}: {str(exc)[:400]}')
+            if candidate is None:
+                consecutive += 1
+                if strategy == 'hybrid':
+                    pending.append(i)
+                    log(f'Câu {i+1}: Ollama chưa sửa được; chuyển sang lượt NLLB.')
+                else:
+                    failed += 1
+                    log(f'Câu {i+1}: chưa sửa được, giữ bản hiện tại.')
+                if consecutive >= 3:
+                    if strategy == 'ollama':
+                        return summary(len(eligible)-n, True)
+                    pending.extend(eligible[n:])
+                    log('Ollama lỗi 3 câu liên tiếp; ngừng gọi Ollama và chuyển phần còn lại sang NLLB.')
+                    break
             else:
-                skipped += 1
-                log(f'C\u00e2u {i+1}: b\u1ea3n d\u1ecbch kh\u00f4ng thay \u0111\u1ed5i.')
-        progress(n*100/len(indices), f'\u0110\u00e3 ki\u1ec3m tra {n}/{len(indices)} c\u00e2u; s\u1eeda {fixed}')
-    return {'fixed': fixed, 'failed': failed, 'skipped': skipped, 'remaining': 0, 'stopped': False}
+                consecutive = 0
+                commit(i, candidate, 'Ollama')
+            progress(n*(70 if strategy == 'hybrid' else 100)/len(eligible),
+                     f'Ollama {n}/{len(eligible)} câu; sửa {fixed}')
+
+    if pending:
+        log(f'NLLB CPU: dịch dự phòng {len(pending)} câu; không dịch lại câu Ollama đã sửa.')
+        consecutive = 0
+        base = 70 if strategy == 'hybrid' else 0
+        for n, i in enumerate(pending, 1):
+            check()
+            source_text = source[mapping[i]].text
+            try:
+                translated = fallback(source_text)
+                candidate = clean_reply({'done': True, 'message': {'content': translated}}, source_text)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, ImportError) as exc:
+                check()
+                candidate = None
+                log(f'Câu {i+1}: NLLB: {str(exc)[:400]}')
+            if candidate is None:
+                failed += 1
+                consecutive += 1
+                log(f'Câu {i+1}: chưa sửa được bằng NLLB, giữ bản hiện tại.')
+                if consecutive >= 3:
+                    return summary(len(pending)-n, True)
+            else:
+                consecutive = 0
+                commit(i, candidate, 'NLLB')
+            progress(base+n*(100-base)/len(pending), f'NLLB {n}/{len(pending)} câu; sửa {fixed}')
+    progress(100, f'Đã sửa {fixed} câu')
+    return summary()
 
 
 def repair_file(source_path, active_path, expected_source, expected_current, indices, *,
