@@ -148,6 +148,92 @@ class ContextTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'Không phân tích'): self.run_rows(range(4),ask=lambda *a:raw(''))
         self.assertEqual(self.state['done'],[]);self.assertFalse(self.saved)
 
+    def test_truncated_analysis_splits_without_losing_rows(self):
+        accepted=[]; requests=[]
+        def ask(p,l,t):
+            body=data(p)
+            if 'dialogue' not in body: return self.answer(p,l,t)
+            ids=[r['id'] for r in body['dialogue']]; requests.append(ids)
+            if len(ids)>4:
+                raise ValueError('Ollama reached num_predict; incomplete response rejected')
+            accepted.extend(ids)
+            return raw('Names and relationships')
+        result=self.run_rows(range(100),ask=ask)
+        self.assertEqual(accepted,list(range(1,111)))
+        self.assertTrue(any(len(r)>4 for r in requests)); self.assertEqual(result['reviewed'],100)
+        self.assertTrue(any('Chia cửa sổ' in t for t in self.logs))
+
+    def test_analysis_raw_length_and_timeout_split(self):
+        for exc in (TimeoutError('timed out'), None):
+            with self.subTest(exc=exc):
+                seen=[]
+                def ask(p,l,t):
+                    rows=data(p)['dialogue']
+                    if len(rows)>2:
+                        if exc: raise exc
+                        return dict(raw('partial'),done_reason='length')
+                    seen.extend(r['id'] for r in rows); return raw('Scene notes')
+                notes,count=review.analyze_block(self.zh,self.vi,repair.align(self.zh,self.vi),range(8),'',
+                    model='qwen',style='auto',context='',names={},ask=ask,check=lambda:None,log=lambda _:None)
+                self.assertEqual(seen,list(range(1,19))); self.assertEqual(count,18); self.assertEqual(notes,'Scene notes')
+
+    def test_analysis_server_error_stops_immediately(self):
+        calls=[]
+        def ask(p,l,t):
+            calls.append(l); raise review.ServiceError('HTTP 500')
+        with self.assertRaisesRegex(RuntimeError,'Ollama lỗi trong phân tích'):self.run_rows(range(100),ask=ask)
+        self.assertEqual(len(calls),1); self.assertEqual(self.state['done'],[])
+
+    def test_line_protocol_and_multiple_json_envelopes(self):
+        self.assertEqual(review.parse_batch(raw('9 | Chào anh\n10 | Chào em'),[8,9]),{8:'Chào anh',9:'Chào em'})
+        self.assertEqual(review.parse_batch(raw('{"translations":[{"id":9,"vi":"Chào anh"}]} {"id":10,"vi":"Chào em"}'),[8,9]),{8:'Chào anh',9:'Chào em'})
+        for text in ('9 | Chào anh\n9 | Chào em','9 | Chào anh\n11 | Chào em','9 | Chào anh\n10 | Chào em\nNote',
+                     '{"id":9,"vi":"Chào anh"} trailing', '{"id":9,"vi":"Chào anh"}{"id":9,"vi":"Chào em"}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):review.parse_batch(raw(text),[8,9])
+        with self.assertRaises(ValueError):review.parse_batch(dict(raw('9 | Chào anh'),done_reason='length'),[8])
+
+    def test_single_goes_direct_to_plain(self):
+        calls=[]
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d: return raw('Notes')
+            calls.append(l); return raw('Chào anh')
+        result=self.run_rows(range(1),ask=ask)
+        self.assertEqual(result['fixed'],1); self.assertEqual(len(calls),1); self.assertIn('(văn bản)',calls[0])
+
+    def test_resume_legacy_checkpoint_300_then_pause_250(self):
+        # Construct a version-1 checkpoint with exactly the original signature and
+        # 300 completed rows. No new session option is part of the signature.
+        self.zh=[Cue(i,i+.8,f'你好{i+1}') for i in range(600)]
+        self.vi=[replace(c,text=f'Loi cu {i+1}') for i,c in enumerate(self.zh)]
+        indices=list(range(600)); base=review.digest([1,review.cue_digest(self.zh),'qwen2.5:7b','auto','',{},False,''])
+        self.state={'signature':review.digest([base,indices]),'base_signature':base,'first_row':0,'last_row':599,
+            'digest':review.cue_digest(self.vi),'done':list(range(300)),'failed':[],'fixed':[],'nllb_fixed':[],
+            'skipped':list(range(300)),'fallback_done':[],'notes':'Ghi chu cu','note_block':2,'complete':False}
+        before=list(self.vi); result=self.run_rows(indices,max_new_rows=250)
+        self.assertTrue(result['paused']); self.assertEqual(result['session_reviewed'],250)
+        self.assertEqual(result['reviewed'],550); self.assertFalse(self.state['complete'])
+        self.assertEqual(self.vi[:300],before[:300]); self.assertEqual(self.vi[550:],before[550:])
+        self.assertEqual([r['id'] for d in self.calls for r in d.get('targets',[])],list(range(301,551)))
+        self.assertIn('Ghi chu cu',self.calls[0]['previous_notes'])
+        self.calls.clear(); self.run_rows(indices,max_new_rows=250)
+        self.assertEqual([r['id'] for d in self.calls for r in d.get('targets',[])],list(range(551,601)))
+        self.assertTrue(self.state['complete'])
+        self.assertFalse(any('dialogue' in d for d in self.calls))
+
+    def test_nllb_paused_session_only_reviews_processed_rows(self):
+        self.vi[0]=replace(self.vi[0],text=self.zh[0].text); self.vi[5]=replace(self.vi[5],text=self.zh[5].text)
+        fallback=[]
+        def ask(p,l,t):
+            d=data(p)
+            if 'dialogue' in d:return raw('Notes')
+            return response([{'id':r['id'],'vi':r['zh'] if r['id'] in (1,6) else r['vi']} for r in d['targets']])
+        def nllb(t):fallback.append(t);return 'Đã dịch'
+        result=self.run_rows(range(8),ask=ask,fallback=nllb,max_new_rows=4)
+        self.assertTrue(result['paused']);self.assertEqual(fallback,[self.zh[0].text]); self.assertEqual(self.vi[5].text,self.zh[5].text)
+        self.run_rows(range(8),ask=ask,fallback=nllb,max_new_rows=4)
+        self.assertEqual(fallback,[self.zh[0].text,self.zh[5].text]);self.assertTrue(self.state['complete'])
+
     def test_file_backup_and_auto_preservation(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);zh=root/'auto.zh.srt';vi=root/'auto.vi.srt';state=root/'state.json'

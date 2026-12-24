@@ -302,7 +302,8 @@ class App(tk.Tk):
                         elif typ in ('repair','context_review'):
                             msg=f'Đã sửa {result["fixed"]} câu; {result["failed"]} chưa sửa được; {result["skipped"]} giữ nguyên.'
                             if result.get('nllb_fixed',0): msg+=f' NLLB đã sửa {result["nllb_fixed"]} câu; nên rà soát bản dịch dự phòng.'
-                            if result['stopped']: msg+=f' Dừng an toàn, còn {result["remaining"]} câu chưa xử lý.'
+                            if result.get('paused'): msg+=f' Đã kiểm tra thêm {result["session_reviewed"]} câu trong lượt này. Còn {result["remaining"]} câu. Mở Hiệu đính 100 câu và bấm tiếp tục.'
+                            elif result['stopped']: msg+=f' Dừng an toàn, còn {result["remaining"]} câu chưa xử lý.'
                             if result.get('backup'): self.log_line('Bản sao lưu: '+result['backup'])
                             self.log_line(msg); self.status.set(msg); self.show('editor')
                             messagebox.showinfo('Hiệu đính theo ngữ cảnh' if typ=='context_review' else 'Dịch lại chọn lọc',msg+' Các thay đổi thành công đã lưu vào edited.vi.srt.',parent=self)
@@ -652,7 +653,7 @@ class App(tk.Tk):
                 else: hint='Lượt trước đã hoàn tất; có thể chọn phạm vi khác hoặc bắt đầu lượt mới.'
         except (OSError,ValueError,KeyError,TypeError,AttributeError):
             hint='Không đọc được checkpoint; chọn bắt đầu lượt mới nếu cần.'
-        d=tk.Toplevel(self); d.title('Hiệu đính theo ngữ cảnh'); d.geometry('630x520'); d.configure(bg=BG); d.transient(self); d.grab_set()
+        d=tk.Toplevel(self); d.title('Hiệu đính theo ngữ cảnh'); d.geometry('630x570'); d.configure(bg=BG); d.transient(self); d.grab_set()
         f=ttk.Frame(d,padding=18); f.pack(fill='both',expand=True)
         self.label(f,'Hiệu đính theo đoạn 100 câu','Heading.TLabel').pack(anchor='w')
         self.label(f,'Phân tích ngữ cảnh 100 câu, thêm 10 câu chuyển tiếp mỗi phía; hiệu đính tối đa 4 câu mỗi yêu cầu. Không nhận diện lại phim.', 'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(6,10))
@@ -665,8 +666,9 @@ class App(tk.Tk):
         ttk.Radiobutton(f,text=f'Cả phim ({total} câu, {(total+99)//100} đoạn)',variable=scope,value='all').pack(anchor='w',pady=4)
         rr=ttk.Frame(f); rr.pack(fill='x',pady=8); self.label(rr,'Model Ollama').pack(side='left')
         model=tk.StringVar(value=self.v['ollama_model'].get()); ttk.Entry(rr,textvariable=model).pack(side='left',fill='x',expand=True,padx=(12,0))
-        use_nllb=tk.BooleanVar(value=True); restart=tk.BooleanVar(value=False)
+        use_nllb=tk.BooleanVar(value=True); restart=tk.BooleanVar(value=False); pause_250=tk.BooleanVar(value=True)
         ttk.Checkbutton(f,text='NLLB CPU dự phòng cho câu vẫn chưa dịch',variable=use_nllb).pack(anchor='w',pady=4)
+        ttk.Checkbutton(f,text='Tạm dừng sau 250 câu mới (giữ checkpoint)',variable=pause_250).pack(anchor='w',pady=4)
         ttk.Checkbutton(f,text='Bắt đầu lượt mới (không xóa SRT đã sửa)',variable=restart).pack(anchor='w',pady=4)
         self.label(f,hint,'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(5,3))
         self.label(f,'Giữ timeline, bản auto.vi.srt và các câu ngoài phạm vi. Lưu từng nhóm vào edited.vi.srt, sao lưu trước khi sửa. Câu bị từ chối giữ nguyên. AI có thể sửa sai nghĩa; nên xem lại đoạn thử đầu tiên.', 'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(4,8))
@@ -676,7 +678,7 @@ class App(tk.Tk):
                 s=dataclasses.replace(self.settings(),translator='ollama',ollama_model=model.get().strip(),review_mode='off',grouping='off',mode='srt'); s.validate()
                 active=Path(self.active_srt); source=Path(meta['zh']); expected_zh=list(self.zh); expected_vi=list(self.cues)
                 reload_path=self.project_file; lock_root=root.parent.parent if root.parent.name=='revisions' else root
-                resume=not restart.get(); fallback_enabled=use_nllb.get()
+                resume=not restart.get(); fallback_enabled=use_nllb.get(); batch_limit=250 if pause_250.get() else None
                 def run(j):
                     engine.preflight(str(video),s,j,translation_only=True)
                     glossary=engine.load_glossary(s.glossary); nllb=None; load_error=None
@@ -708,7 +710,7 @@ class App(tk.Tk):
                                 model=s.ollama_model,style=s.dialogue_style,context=s.film_context,names=glossary['names'],
                                 ask=ask,check=j.check,log=j.log,progress=j.progress,aliases=lambda t:engine.replace_aliases(t,glossary),
                                 issues=lambda z,v,d:engine.pipeline.translation_issues(z,v,glossary,d),
-                                fallback=fallback if fallback_enabled else None,settings_key=engine.digest(glossary),resume=resume,
+                                fallback=fallback if fallback_enabled else None,settings_key=engine.digest(glossary),resume=resume,max_new_rows=batch_limit,
                                 load_state=lambda:engine.load_json(state_path) if state_path.exists() else None,
                                 save_state=lambda state:engine.save_json(state_path,state))
                     finally:

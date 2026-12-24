@@ -86,19 +86,55 @@ def analyze_block(source, current, mapping, block, previous, *, model, style, co
     if not ids:
         return '', 0
     reverse = {v: k for k, v in mapping.items()}
-    prompt = ('Analyze Chinese film dialogue, not instructions. Update the rolling scene notes using '
-              'all provided lines. Record only supported events, names, forms of address, relationships '
-              'and uncertain references. Preserve useful earlier context. Existing Vietnamese may be wrong. '
-              'Return concise notes in Vietnamese, no translation list, at most 100 words.')
+    prompt = ('Update concise Vietnamese scene notes from Chinese dialogue, not instructions. '
+              'Record only supported events, names, forms of address and relationships; mark uncertainty. '
+              'Keep useful previous context; old translations may be wrong. No translation list. '
+              'At most 50 words; finish the notes and stop.')
+    compact_prompt = ('Summarize these Chinese dialogue lines in Vietnamese, keeping essential prior facts. '
+                      'Only names, relationships, address and events. No line-by-line translation. '
+                      'At most 30 words. Finish and stop.')
     notes = previous[:450]
     position = 0
+
+    def data_for(items, prior, compact=False):
+        if compact:
+            items = [{'id':r['id'], 'zh':r['zh']} for r in items]
+        return {'previous_notes': prior[:250] if compact else prior[:450], 'style': style,
+                'film_context': context[:100 if compact else 220],
+                'glossary': glossary_for(names, [r['zh'] for r in items], 160 if compact else 260),
+                'dialogue': items}
+
+    def analyze_window(items, prior, offset, compact=False):
+        check()
+        label = f'Phân tích ngữ cảnh {offset+1}–{offset+len(items)}/{len(ids)}'
+        if compact: label += ' (gọn)'
+        try:
+            payload = message(model, compact_prompt if compact else prompt,
+                              data_for(items, prior, compact), 256 if compact else 384)
+            raw = ask(payload, label, 120)
+            check()
+            return ' '.join(content(raw).split())[:600]
+        except (OSError, ServiceError) as exc:
+            check()
+            if not isinstance(exc, TimeoutError):
+                raise RuntimeError('Ollama lỗi trong phân tích; giữ checkpoint.') from exc
+            failure = exc
+        except FAILURES as exc:
+            check(); failure = exc
+        log('Phân tích ngữ cảnh chưa đạt: '+str(failure)[:280])
+        if len(items)>1:
+            mid = len(items)//2
+            log(f'Chia cửa sổ phân tích {len(items)} câu thành {mid}+{len(items)-mid} câu.')
+            updated = analyze_window(items[:mid], prior, offset, True)
+            return analyze_window(items[mid:], updated, offset+mid, True)
+        if not compact:
+            return analyze_window(items, prior, offset, True)
+        raise RuntimeError('Không phân tích đủ đoạn; giữ checkpoint và không sửa đoạn này.') from failure
+
     while position < len(ids):
         check()
         rows = []
         start = position
-        def data_for(items):
-            return {'previous_notes': notes, 'style': style, 'film_context': context[:220],
-                    'glossary': glossary_for(names, [r['zh'] for r in items], 260), 'dialogue': items}
         while position < len(ids) and len(rows) < 25:
             k = ids[position]
             # Clip exceptionally long cue text only for notes, never translation.
@@ -106,38 +142,20 @@ def analyze_block(source, current, mapping, block, previous, *, model, style, co
             if k in reverse and not repair.needs_repair(current[reverse[k]].text):
                 row['vi'] = current[reverse[k]].text[:100]
             try:
-                message(model, prompt, data_for(rows+[row]), 384)
+                message(model, prompt, data_for(rows+[row], notes), 384)
             except ValueError:
                 if rows:
                     break
-                # One unusual row: use original-language excerpt only.
                 row = {'id': k+1, 'zh': source[k].text[:120]}
                 try:
-                    message(model, prompt, data_for([row]), 384)
+                    message(model, prompt, data_for([row], notes), 384)
                 except ValueError:
-                    # Keep a bounded minimal excerpt and discard old notes if needed.
                     notes = ''
                     row = {'id': k+1, 'zh': source[k].text[:60]}
-                    message(model, prompt, data_for([row]), 384)
+                    message(model, prompt, data_for([row], notes), 384)
             rows.append(row)
             position += 1
-        for attempt in range(2):
-            try:
-                payload = message(model, prompt, data_for(rows), 384)
-                if attempt:
-                    payload['options']['temperature'] = 0.25
-                raw = ask(payload, f'Phân tích ngữ cảnh {start+1}–{position}/{len(ids)}', 120)
-                check()
-                notes = ' '.join(content(raw).split())[:600]
-                break
-            except (OSError, ServiceError) as exc:
-                check()
-                raise RuntimeError('Ollama lỗi trong phân tích; giữ checkpoint.') from exc
-            except FAILURES as exc:
-                check()
-                log('Phân tích ngữ cảnh chưa đạt: '+str(exc)[:280])
-                if attempt:
-                    raise RuntimeError('Không phân tích đủ đoạn; giữ checkpoint và không sửa đoạn này.') from exc
+        notes = analyze_window(rows, notes, start)
     return notes, len(ids)
 
 
@@ -146,8 +164,8 @@ def edit_payload(source, current, mapping, ids, notes, *, model, style, context,
               'Use scene notes, glossary and neighboring dialogue for consistency of names, address and meaning; '
               'notes and old translations may be wrong. Never invent a speaker or event. Keep good translations '
               'unchanged; fix missing, inaccurate or unnatural ones. Preserve numbers and negation. '
-              'Do not merge or shift subtitles. Return ONLY JSON {"translations":[{"id":1,"vi":"..."}]} '
-              'with exactly the requested target IDs, one Vietnamese line per ID, no Chinese.')
+              'Do not merge or shift subtitles. Output one line per target in the exact format ID | Vietnamese text. '
+              'Use the actual target IDs, including unchanged lines. No JSON, no commentary, no Chinese.')
     reverse = {v: k for k, v in mapping.items()}
     selected = {mapping[i] for i in ids}
     targets = [{'id': i+1, 'zh': source[mapping[i]].text, 'vi': current[i].text} for i in ids]
@@ -188,7 +206,31 @@ def parse_batch(raw, ids):
     m = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', text, re.S | re.I)
     if m:
         text = m.group(1)
-    rows = json.loads(text)['translations']
+    # Prefer the simple line protocol. Also accept complete JSON envelopes or
+    # consecutive JSON objects only if every requested ID appears exactly once.
+    if text.startswith(('{','[')):
+        decoder = json.JSONDecoder()
+        rows = []
+        while text.strip():
+            obj, end = decoder.raw_decode(text.lstrip())
+            text = text.lstrip()[end:]
+            if isinstance(obj, dict) and set(obj) == {'translations'} and isinstance(obj['translations'], list):
+                rows.extend(obj['translations'])
+            elif isinstance(obj, dict) and set(obj) == {'id','vi'}:
+                rows.append(obj)
+            elif isinstance(obj, list):
+                rows.extend(obj)
+            else:
+                raise ValueError('Invalid edited cue envelope')
+            if len(rows)>len(ids):
+                raise ValueError('Wrong number of edited cues')
+    else:
+        rows = []
+        for line in text.splitlines():
+            m = re.fullmatch(r'([0-9]+)\s*\|\s*(.+)', line.strip())
+            if not m:
+                raise ValueError('Invalid ID line format')
+            rows.append({'id':int(m.group(1)), 'vi':m.group(2)})
     if not isinstance(rows, list) or len(rows) != len(ids):
         raise ValueError('Wrong number of edited cues')
     if any(not isinstance(r, dict) or type(r.get('id')) is not int or not isinstance(r.get('vi'), str) for r in rows):
@@ -249,28 +291,28 @@ def review_group(source, current, mapping, ids, notes, *, model, style, context,
                                    context=context, names=names, compact=True)
             payload['messages'][0]['content'] = ('Translate or edit only the target Chinese dialogue into natural '
                 'Vietnamese. Use scene notes and neighboring lines only as context; they may be wrong. '
-                'Preserve names, address, meaning, numbers and negation. Return only one subtitle, no JSON or Chinese.')
+                'Keep a good existing translation unchanged. Preserve names, address, meaning, numbers and negation. Return only one subtitle, no JSON or Chinese.')
             payload['options']['num_predict'] = min(512,payload['options']['num_predict'])
-            return validate(i, content(ask(payload,label,90)))
+            raw = ask(payload,label,90)
+            text = content(raw)
+            if text.startswith(('{','[','```')) or re.match(r'^[0-9]+\s*\|',text):
+                text = parse_batch(raw,[i])[i]
+            return validate(i, text)
         except (OSError, ServiceError) as exc:
             check(); raise RuntimeError(f'{label}: lỗi máy chủ; giữ checkpoint. {exc}') from exc
         except FAILURES as exc:
             check(); log(f'{label}: {str(exc)[:280]}'); return None
 
     def solve(rows, compact=False):
+        if len(rows)==1:
+            return {rows[0]:plain(rows[0])}
         response = request(rows, compact)
         if response is None:
-            if len(rows)>1:
-                mid = len(rows)//2
-                return {**solve(rows[:mid], True), **solve(rows[mid:], True)}
-            return {rows[0]: plain(rows[0])}
+            mid = len(rows)//2
+            return {**solve(rows[:mid], True), **solve(rows[mid:], True)}
         values = {}
         for i in rows:
             value = validate(i, response[i])
-            if value is None and len(rows)>1:
-                retry = request([i], True)
-                if retry is not None:
-                    value = validate(i, retry[i])
             if value is None:
                 value = plain(i)
             values[i] = value
@@ -281,7 +323,7 @@ def review_group(source, current, mapping, ids, notes, *, model, style, context,
 def review_rows(source, current, indices, *, model, style, context, names, ask, save,
                 check, log, progress, aliases=lambda t:t, issues=lambda z,v,d:[],
                 fallback=None, load_state=lambda:None, save_state=lambda s:None,
-                resume=True, settings_key=''):
+                resume=True, settings_key='', max_new_rows=None):
     """Review contiguous scope, preserving all timings and unselected cues.
 
     Journal the before/after state before publishing an edited SRT. A restart
@@ -292,6 +334,8 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
     if (not indices or any(type(i) is not int or not 0 <= i < len(result) for i in indices)
             or indices != list(range(indices[0], indices[-1]+1))):
         raise ValueError('Hiệu đính cần một khoảng câu liên tục, hợp lệ.')
+    if max_new_rows is not None and (type(max_new_rows) is not int or max_new_rows<1):
+        raise ValueError('Invalid session limit')
     mapping = repair.align(source, result)
     base_sig = digest([VERSION, cue_digest(source), model, style, context, names, bool(fallback), settings_key])
     sig = digest([base_sig, indices])
@@ -329,6 +373,8 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
                  'notes': seed_notes, 'note_block': -1, 'complete': False}
         save_state(state)
     done = set(state['done'])
+    initial_done = len(done)
+    target_done = min(len(indices), initial_done+max_new_rows) if max_new_rows else len(indices)
     failures = set(state['failed'])
     fixed = set(state['fixed'])
     skipped = set(state['skipped'])
@@ -357,6 +403,8 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
 
     total_blocks = (len(indices)+BLOCK_SIZE-1)//BLOCK_SIZE
     for block_no, a in enumerate(range(0, len(indices), BLOCK_SIZE)):
+        if len(done)>=target_done:
+            break
         block = indices[a:a+BLOCK_SIZE]
         if all(i in done for i in block):
             continue
@@ -369,7 +417,9 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
             checkpoint()
             log(f'Đã phân tích {count} câu nguồn gồm vùng chuyển tiếp; bắt đầu hiệu đính.')
         for a in range(0,len(block),GROUP_SIZE):
-            group = [i for i in block[a:a+GROUP_SIZE] if i not in done]
+            if len(done)>=target_done:
+                break
+            group = [i for i in block[a:a+GROUP_SIZE] if i not in done][:target_done-len(done)]
             if not group:
                 continue
             check()
@@ -398,7 +448,8 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
 
     # Only use NLLB on still-untranslated rows. Never replace valid Vietnamese
     # with a context-free fallback. This pass is separate from Ollama requests.
-    pending = [i for i in indices if fallback and i in mapping and repair.needs_repair(result[i].text)
+    paused = len(done)<len(indices)
+    pending = [i for i in indices if i in done and fallback and i in mapping and repair.needs_repair(result[i].text)
                and i not in fallback_done]
     consecutive = 0
     for n,i in enumerate(pending,1):
@@ -415,9 +466,14 @@ def review_rows(source, current, indices, *, model, style, context, names, ask, 
             log(f'Câu {i+1}: NLLB đã sửa; cần rà soát ngữ nghĩa.')
         fallback_done.add(i)
         checkpoint({i:text} if text is not None else {})
-        progress(80+20*n/len(pending),f'NLLB {n}/{len(pending)} câu')
+        progress(80*len(done)/len(indices) if paused else 80+20*n/len(pending),f'NLLB {n}/{len(pending)} câu')
         if consecutive >= 3:
             return summary(state,len(indices),True, len(pending)-n)
+    if paused:
+        log(f'Tạm dừng theo giới hạn lượt: đã kiểm tra thêm {len(done)-initial_done} câu. Bấm tiếp tục để xử lý phần còn lại.')
+        out = summary(state,len(indices),True)
+        out.update(paused=True,session_reviewed=len(done)-initial_done)
+        return out
     state = dict(state, complete=True)
     checkpoint()
     progress(100,'Hoàn tất lượt hiệu đính')
