@@ -162,7 +162,9 @@ class VideoReview:
 
     def _state(self):
         issues = set(self.session.rows(True))
+        deleted = self.session.last_deleted
         return {'name': self.video.name, 'selected': self.selected, 'cover': self.cover,
+                'deleted': {'start': deleted[1].start, 'end': deleted[1].end} if deleted else None,
                 'duration': self.duration, 'font_size': self.font_size,
                 'saved': self.session.saved, 'cues': [
                     {'start': c.start, 'end': c.end, 'text': c.text, 'zh': self.session.chinese(i), 'issue': i in issues}

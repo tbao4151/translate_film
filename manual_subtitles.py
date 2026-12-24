@@ -38,6 +38,7 @@ class ManualSession:
         self.mapping = align(self.source, self.cues)
         self.backup = None
         self.saved = 0
+        self.last_deleted = None  # (index, cue), valid until another successful edit
 
     def rows(self, errors_only=False):
         return [i for i, c in enumerate(self.cues) if not errors_only or needs_repair(c.text)]
@@ -97,11 +98,31 @@ class ManualSession:
         self.last = self.dest.read_bytes()
         self.cues = updated
         self.mapping = mapping
+        self.last_deleted = None
         self.saved += 1
         return True
 
     def edit_timeline(self, operation, data, duration):
-        """Insert, retime, or split a Vietnamese cue; source timeline stays immutable."""
+        """Insert, retime, split, delete or restore a Vietnamese cue."""
+        if operation == 'delete':
+            i = self._index(data['index'])
+            if len(self.cues) == 1:
+                raise ValueError('Không thể xóa câu cuối cùng. Hãy sửa nội dung hoặc thêm câu thay thế trước.')
+            old = self.cues[i]
+            updated = list(self.cues)
+            del updated[i]
+            self._commit(updated)
+            self.last_deleted = (i, old)
+            return min(i, len(updated) - 1)
+        if operation == 'undo_delete':
+            if self.last_deleted is None:
+                raise ValueError('Không còn lượt xóa để hoàn tác trong phiên này.')
+            i, old = self.last_deleted
+            updated = list(self.cues)
+            updated.insert(i, old)
+            self._commit(updated)
+            return i
+
         if not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0:
             raise ValueError('Không xác định được thời lượng video.')
         limit = round(duration * 1000)

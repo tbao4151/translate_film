@@ -2,7 +2,7 @@ name: Video review offline checks
 
 on:
   push:
-    branches: [feature/synchronized-video-review, feature/video-timeline-editor]
+    branches: [feature/synchronized-video-review, feature/video-timeline-editor, feature/video-cue-delete]
   pull_request:
     branches: [main]
   workflow_dispatch:

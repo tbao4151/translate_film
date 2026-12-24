@@ -135,3 +135,35 @@ class ManualTests(unittest.TestCase):
         self.assertEqual(s.cues,self.current)
         self.assertEqual(s.saved,0)
         self.assertFalse(self.dest.exists())
+
+    def test_delete_and_undo_preserve_cues_and_original(self):
+        s=self.session()
+        before=list(s.cues)
+        source=self.zh.read_bytes()
+        self.assertEqual(s.edit_timeline('delete',{'index':1},4),1)
+        self.assertEqual(s.cues,[before[0],*before[2:]])
+        self.assertEqual(read(self.dest),s.cues)
+        self.assertEqual(s.last_deleted,(1,before[1]))
+        self.assertEqual(s.chinese(1),self.source[2].text)
+        self.assertEqual(s.edit_timeline('undo_delete',{},4),1)
+        self.assertEqual(s.cues,before)
+        self.assertIsNone(s.last_deleted)
+        self.assertEqual(s.saved,2)
+        self.assertEqual(self.zh.read_bytes(),source)
+        self.assertEqual(self.vi.read_bytes(),self.original)
+        self.assertEqual(s.backup.read_bytes(),self.original)
+
+    def test_delete_last_and_undo_after_edit_rejected(self):
+        s=self.session()
+        for _ in range(len(s.cues)-1):
+            s.edit_timeline('delete',{'index':0},4)
+        before=list(s.cues)
+        revision=s.saved
+        with self.assertRaisesRegex(ValueError,'câu cuối cùng'):
+            s.edit_timeline('delete',{'index':0},4)
+        self.assertEqual(s.cues,before)
+        self.assertEqual(s.saved,revision)
+        self.assertTrue(s.save(0,'Câu thay thế'))
+        self.assertIsNone(s.last_deleted)
+        with self.assertRaises(ValueError):
+            s.edit_timeline('undo_delete',{},4)

@@ -227,3 +227,10 @@ OK
 - CI lần đầu [51556382160](https://github.com/tbao4151/translate_film/actions/runs/51556382160), Ubuntu: 149/149 offline, 11,558 giây, không skip. Chrome thao tác thêm/tách/sửa mốc và cỡ chữ xong nhưng phát sinh pageerror khi kết thúc: ResizeObserver đọc control đã bị tháo. Thêm kiểm tra closed và disconnect observer trước khi thay DOM, dọn segment. Chờ kết quả CI của commit sửa.
 
 - CI sau sửa, commit `63768b4`, [51556629028](https://github.com/tbao4151/translate_film/actions/runs/51556629028): thành công toàn bộ. Linux: 149/149 offline (9,303 giây), 1/1 Chrome (6,752 giây). Windows: 149/149 offline (21,746 giây), 1/1 Chrome (13,090 giây). Không có test bị bỏ qua trong các bộ chạy trên từng hệ điều hành. Kiểm thử video/audio thật với clip tổng hợp, không dùng phim người dùng; không chạy lại model AI/GPU hoặc benchmark tốc độ.
+
+## Xóa phụ đề trực tiếp trong bàn biên tập video
+
+- Xóa theo chỉ số câu được xác nhận và revision; giữ nguyên playhead, nguồn Trung, auto SRT, video, timestamp câu khác; sao lưu trước thay đổi. Hoàn tác một lần xóa gần nhất trong phiên trước thay đổi phụ đề khác. Chặn xóa câu cuối vì parser hiện tại yêu cầu ít nhất một cue; không thay đổi pipeline AI.
+- Bổ sung 3 test offline (2 ManualSession, 1 HTTP), mở rộng Tk và Chrome cho xác nhận/hủy, xóa, hoàn tác, chèn lại mốc cũ, đồng bộ và lưu SRT. Tổng dự kiến 152 offline + 1 Chrome mỗi hệ điều hành. Chưa có kết quả CI bản này. Video tổng hợp, không dùng phim người dùng.
+
+- CI commit `a731d5d`, [51600029906](https://github.com/tbao4151/translate_film/actions/runs/51600029906): thành công toàn bộ. Linux 152/152 offline (8,533 giây), 1/1 Chrome (14,872 giây); Windows 152/152 offline (18,558 giây), 1/1 Chrome (12,873 giây). Không có test bị bỏ qua trong các bộ kiểm thử chạy. Xác nhận xóa, hủy, hoàn tác, chèn thay thế, giữ mốc thời gian/playhead và ghi SRT đúng; video mẫu tổng hợp. Chưa kiểm thử phim thật của người dùng hoặc chạy lại AI/GPU.

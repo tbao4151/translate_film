@@ -157,6 +157,36 @@ class ReviewTest(unittest.TestCase):
                 self.request('style',{'font_size':font})
             self.assertEqual(err.exception.code,409)
 
+    def test_delete_undo_replace_and_reject_stale_revision(self):
+        before=list(self.session.cues)
+        original=self.auto.read_bytes()
+        source=self.zh.read_bytes()
+        with self.request('timeline',{'operation':'delete','index':0,'revision':0}) as r:
+            state=json.load(r)
+        self.assertEqual(state['saved'],1)
+        self.assertEqual(state['selected'],0)
+        self.assertEqual(state['deleted'],{'start':.2,'end':2})
+        self.assertEqual(engine.read_srt(self.session.dest),before[1:])
+        with self.assertRaises(HTTPError) as err:
+            self.request('timeline',{'operation':'undo_delete','revision':0})
+        self.assertEqual(err.exception.code,409)
+        with self.assertRaises(HTTPError) as err:
+            self.request('timeline',{'operation':'delete','index':0,'revision':1})
+        self.assertEqual(err.exception.code,409)
+        with self.request('timeline',{'operation':'undo_delete','revision':1}) as r:
+            state=json.load(r)
+        self.assertIsNone(state['deleted'])
+        self.assertEqual(engine.read_srt(self.session.dest),before)
+        with self.request('timeline',{'operation':'delete','index':0,'revision':2}) as r:
+            self.assertEqual(json.load(r)['saved'],3)
+        with self.request('timeline',{'operation':'insert','start':200,'end':2000,'text':'Lời mới','revision':3}) as r:
+            state=json.load(r)
+        self.assertIsNone(state['deleted'])
+        self.assertEqual(engine.read_srt(self.session.dest),[engine.Cue(.2,2,'Lời mới'),before[1]])
+        self.assertEqual(self.auto.read_bytes(),original)
+        self.assertEqual(self.zh.read_bytes(),source)
+        self.assertEqual(self.session.backup.read_bytes(),original)
+
     def test_finish_disallows_save(self):
         with self.request('finish', {}) as r:
             self.assertTrue(json.load(r)['ok'])
