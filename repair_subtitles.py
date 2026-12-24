@@ -223,7 +223,7 @@ def repair_rows(source, current, indices, *, model, style, context, names, ask, 
 
 
 def repair_file(source_path, active_path, expected_source, expected_current, indices, *,
-                read_srt, write_srt, write_backup, **kwargs):
+                read_srt, write_srt, write_backup, runner=repair_rows, **kwargs):
     """Apply a repair to edited.vi.srt without overwriting the automatic draft.
 
     The caller holds the project's lock. Check the editor snapshot and external
@@ -253,6 +253,6 @@ def repair_file(source_path, active_path, expected_source, expected_current, ind
         write_srt(dest, cues)
         last = dest.read_bytes()
 
-    result = repair_rows(source, current, indices, save=save, **kwargs)
+    result = runner(source, current, indices, save=save, **kwargs)
     result['backup'] = str(backup) if backup else None
     return result

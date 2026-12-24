@@ -9,6 +9,7 @@ import json
 import urllib.request
 import urllib.error
 import repair_subtitles as repair
+import context_review
 
 HERE=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('VIETSUB_DATA',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'VietsubStudio')))
@@ -155,7 +156,7 @@ class App(tk.Tk):
             except Exception as exc: messagebox.showerror('Bản dịch',str(exc),parent=self)
         self.button(f,'Mở bản dịch',open_,True).pack(anchor='e',pady=10)
     def build_editor(self,p):
-        self.header(p,'Biên tập phụ đề','Đối chiếu lời thoại, chỉnh thời gian và kiểm tra các câu cần rà soát.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); ttk.Label(r,textvariable=self.project_label,style='Muted.TLabel',wraplength=650).pack(side='left',fill='x',expand=True); self.button(r,'Mở dự án',self.open_project).pack(side='right'); self.button(r,'Mở video',self.open_video).pack(side='right',padx=6); self.button(r,'Dịch lại cả phim',self.retranslate_context).pack(side='right',padx=6)
+        self.header(p,'Biên tập phụ đề','Đối chiếu lời thoại, chỉnh thời gian và kiểm tra các câu cần rà soát.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); ttk.Label(r,textvariable=self.project_label,style='Muted.TLabel',wraplength=650).pack(side='left',fill='x',expand=True); self.button(r,'Mở dự án',self.open_project).pack(side='right'); self.button(r,'Mở video',self.open_video).pack(side='right',padx=6); self.button(r,'Dịch lại cả phim',self.retranslate_context).pack(side='right',padx=6); self.context_review_button=self.button(r,'Hiệu đính 100 câu',self.context_review_dialog); self.context_review_button.pack(side='right',padx=6); self.busy_buttons.append(self.context_review_button)
         r=ttk.Frame(p,style='Card.TFrame',padding=8); r.pack(fill='x',pady=(0,8)); self.label(r,'Tìm câu',style='Card.TLabel').pack(side='left',padx=(0,6)); ttk.Entry(r,textvariable=self.search,width=20).pack(side='left',fill='x',expand=True); ttk.Checkbutton(r,text='Chỉ câu cần kiểm tra',variable=self.only_issues,command=self.refresh_rows).pack(side='left',padx=9); self.button(r,'Thay thế',self.replace_dialog).pack(side='right'); self.repair_button=self.button(r,'Dịch lại chọn lọc',self.repair_dialog); self.repair_button.pack(side='right',padx=6); self.busy_buttons.append(self.repair_button); self.search.trace_add('write',lambda *_: self.refresh_rows() if self.project else None)
         pan=ttk.Panedwindow(p,orient='horizontal'); self.editor_pan=pan; pan.pack(fill='both',expand=True); left=ttk.Frame(pan,style='Card.TFrame'); shell=ttk.Frame(pan,style='Card.TFrame',padding=8); pan.add(left,weight=1); pan.add(shell,weight=1); right=self.scroll_content(shell,card=True); pan.bind('<Configure>',lambda e:pan.sashpos(0,round(e.width*.53)) if e.width>400 else None)
         self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='extended');
@@ -291,19 +292,19 @@ class App(tk.Tk):
                     p,t=data; self.percent.set(p); self.progress_label.set(f'{p:.0f}%'); self.status.set(t)
                 elif kind=='done':
                     typ,result=data; self.finished()
-                    if typ!='repair' or not result.get('stopped'):
+                    if typ not in ('repair','context_review') or not result.get('stopped'):
                         self.percent.set(100); self.progress_label.set('100%')
                     self.status.set('Hoàn tất')
                     try:
                         if typ=='process' and result: self.load_project(Path(result[-1])/'project.json',force=True)
                         elif typ=='render': self.log_line('Video: '+str(result)); self.status.set('Đã xuất video · '+str(result)); self.show('editor'); messagebox.showinfo('Hoàn tất','Đã xuất: '+str(result),parent=self)
-                        elif typ=='repair':
+                        elif typ in ('repair','context_review'):
                             msg=f'Đã sửa {result["fixed"]} câu; {result["failed"]} chưa sửa được; {result["skipped"]} giữ nguyên.'
                             if result.get('nllb_fixed',0): msg+=f' NLLB đã sửa {result["nllb_fixed"]} câu; nên rà soát bản dịch dự phòng.'
                             if result['stopped']: msg+=f' Dừng an toàn, còn {result["remaining"]} câu chưa xử lý.'
                             if result.get('backup'): self.log_line('Bản sao lưu: '+result['backup'])
                             self.log_line(msg); self.status.set(msg); self.show('editor')
-                            messagebox.showinfo('Dịch lại chọn lọc',msg+' Các thay đổi thành công đã lưu vào edited.vi.srt.',parent=self)
+                            messagebox.showinfo('Hiệu đính theo ngữ cảnh' if typ=='context_review' else 'Dịch lại chọn lọc',msg+' Các thay đổi thành công đã lưu vào edited.vi.srt.',parent=self)
                         elif typ=='inspect': self.info.set(result); self.status.set('Đã kiểm tra nguồn')
                         elif typ=='environment':
                             for name,ok,detail in result: self.log_line(f'{name}: {"OK" if ok else "CHƯA CÓ"} — {detail}')
@@ -520,6 +521,93 @@ class App(tk.Tk):
                 d.destroy(); self.launch(run,'repair'); self.show('log')
             except Exception as exc: messagebox.showerror('Dịch lại chọn lọc',str(exc),parent=d)
         self.button(f,'Bắt đầu dịch lại',start,True).pack(anchor='e',pady=(4,0))
+    def context_review_dialog(self):
+        if self.worker or not self.project or not self.zh or not self.project_file:
+            return
+        if not self.ensure_saved(): return
+        total=len(self.cues)
+        if not total: return
+        root,video,meta=self.project; state_path=root/'context-review-state.json'
+        first=(max(0,self.selected or 0)//100)*100+1; last=min(total,first+99)
+        hint='Chưa có checkpoint hiệu đính.'
+        try:
+            if state_path.exists():
+                prior=engine.load_json(state_path)
+                prior=prior.get('pending',{}).get('after',prior)
+                if not prior.get('complete'):
+                    first=max(1,min(total,int(prior['first_row'])+1)); last=max(first,min(total,int(prior['last_row'])+1))
+                    hint=f'Lượt đang dở: câu {first}–{last}; đã kiểm tra {len(prior["done"])} câu.'
+                elif int(prior['last_row'])+1<total:
+                    first=max(1,int(prior['last_row'])+2); last=min(total,first+99)
+                    hint='Lượt trước đã hoàn tất. Đã chọn sẵn đoạn kế tiếp.'
+                else: hint='Lượt trước đã hoàn tất; có thể chọn phạm vi khác hoặc bắt đầu lượt mới.'
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):
+            hint='Không đọc được checkpoint; chọn bắt đầu lượt mới nếu cần.'
+        d=tk.Toplevel(self); d.title('Hiệu đính theo ngữ cảnh'); d.geometry('630x520'); d.configure(bg=BG); d.transient(self); d.grab_set()
+        f=ttk.Frame(d,padding=18); f.pack(fill='both',expand=True)
+        self.label(f,'Hiệu đính theo đoạn 100 câu','Heading.TLabel').pack(anchor='w')
+        self.label(f,'Phân tích ngữ cảnh 100 câu, thêm 10 câu chuyển tiếp mỗi phía; hiệu đính tối đa 4 câu mỗi yêu cầu. Không nhận diện lại phim.', 'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(6,10))
+        scope=tk.StringVar(value='range')
+        ttk.Radiobutton(f,text='Khoảng câu (tự chia đoạn 100 câu)',variable=scope,value='range').pack(anchor='w',pady=4)
+        rr=ttk.Frame(f); rr.pack(fill='x',pady=4)
+        start_var=tk.StringVar(value=str(first)); end_var=tk.StringVar(value=str(last))
+        self.label(rr,'Từ câu').pack(side='left'); ttk.Entry(rr,textvariable=start_var,width=10).pack(side='left',padx=8)
+        self.label(rr,'Đến câu').pack(side='left'); ttk.Entry(rr,textvariable=end_var,width=10).pack(side='left',padx=8)
+        ttk.Radiobutton(f,text=f'Cả phim ({total} câu, {(total+99)//100} đoạn)',variable=scope,value='all').pack(anchor='w',pady=4)
+        rr=ttk.Frame(f); rr.pack(fill='x',pady=8); self.label(rr,'Model Ollama').pack(side='left')
+        model=tk.StringVar(value=self.v['ollama_model'].get()); ttk.Entry(rr,textvariable=model).pack(side='left',fill='x',expand=True,padx=(12,0))
+        use_nllb=tk.BooleanVar(value=True); restart=tk.BooleanVar(value=False)
+        ttk.Checkbutton(f,text='NLLB CPU dự phòng cho câu vẫn chưa dịch',variable=use_nllb).pack(anchor='w',pady=4)
+        ttk.Checkbutton(f,text='Bắt đầu lượt mới (không xóa SRT đã sửa)',variable=restart).pack(anchor='w',pady=4)
+        self.label(f,hint,'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(5,3))
+        self.label(f,'Giữ timeline, bản auto.vi.srt và các câu ngoài phạm vi. Lưu từng nhóm vào edited.vi.srt, sao lưu trước khi sửa. Câu bị từ chối giữ nguyên. AI có thể sửa sai nghĩa; nên xem lại đoạn thử đầu tiên.', 'Muted.TLabel',wraplength=575).pack(anchor='w',pady=(4,8))
+        def start():
+            try:
+                rows=list(range(total)) if scope.get()=='all' else repair.select_rows(self.cues,'range',first=int(start_var.get()),last=int(end_var.get()))
+                s=dataclasses.replace(self.settings(),translator='ollama',ollama_model=model.get().strip(),review_mode='off',grouping='off',mode='srt'); s.validate()
+                active=Path(self.active_srt); source=Path(meta['zh']); expected_zh=list(self.zh); expected_vi=list(self.cues)
+                reload_path=self.project_file; lock_root=root.parent.parent if root.parent.name=='revisions' else root
+                resume=not restart.get(); fallback_enabled=use_nllb.get()
+                def run(j):
+                    engine.preflight(str(video),s,j,translation_only=True)
+                    glossary=engine.load_glossary(s.glossary); nllb=None; load_error=None
+                    def fallback(text):
+                        nonlocal nllb,load_error
+                        j.check()
+                        if load_error: raise RuntimeError(load_error)
+                        if nllb is None:
+                            ns=dataclasses.replace(s,translator='nllb',translation_device='cpu',review_mode='off',grouping='off')
+                            try:
+                                ns.validate(); engine.preflight(str(video),ns,j,translation_only=True)
+                                nllb=engine.NLLBTranslator(ns,glossary,j)
+                            except engine.Cancelled: raise
+                            except Exception as exc:
+                                load_error='Không nạp được NLLB CPU: '+str(exc)[:300]; raise RuntimeError(load_error) from exc
+                        values=nllb.run([engine.Cue(0,1,text)],0,1,j)
+                        if len(values)!=1: raise ValueError('NLLB trả sai số câu.')
+                        return values[0]
+                    def ask(payload,label,timeout):
+                        req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode('utf-8'),headers={'Content-Type':'application/json'})
+                        try: return engine.ollama_response(req,j,label,timeout=timeout)
+                        except urllib.error.HTTPError as exc:
+                            detail=exc.read(2048).decode('utf-8','replace'); exc.close()
+                            raise context_review.ServiceError(f'HTTP {exc.code}: {detail[:400]}') from exc
+                    try:
+                        with engine.project_lock(lock_root):
+                            return repair.repair_file(source,active,expected_zh,expected_vi,rows,runner=context_review.review_rows,
+                                read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text,
+                                model=s.ollama_model,style=s.dialogue_style,context=s.film_context,names=glossary['names'],
+                                ask=ask,check=j.check,log=j.log,progress=j.progress,aliases=lambda t:engine.replace_aliases(t,glossary),
+                                issues=lambda z,v,d:engine.pipeline.translation_issues(z,v,glossary,d),
+                                fallback=fallback if fallback_enabled else None,settings_key=engine.digest(glossary),resume=resume,
+                                load_state=lambda:engine.load_json(state_path) if state_path.exists() else None,
+                                save_state=lambda state:engine.save_json(state_path,state))
+                    finally:
+                        if nllb is not None: nllb.close()
+                self.repair_reload=(reload_path,self.only_issues.get()); d.destroy(); self.launch(run,'context_review'); self.show('log')
+            except Exception as exc: messagebox.showerror('Hiệu đính theo ngữ cảnh',str(exc),parent=d)
+        self.button(f,'Bắt đầu / Tiếp tục hiệu đính',start,True).pack(anchor='e',pady=(4,0))
+
     def retranslate_context(self):
         if self.worker or not self.project or not self.ensure_saved(): return
         self.source.set(str(self.project[1])); self.v['translator'].set('ollama'); self.preset.set('Ngữ cảnh · Ollama'); self.v['mode'].set('srt'); self.display_mode.set('SRT / ASS — kiểm tra trước')

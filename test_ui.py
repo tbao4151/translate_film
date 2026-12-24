@@ -104,6 +104,44 @@ class UI(unittest.TestCase):
         finally:
             if prior is None: edited.unlink(missing_ok=True)
             else: edited.write_bytes(prior)
+    def test_context_review_dialog(self):
+        import json
+        import tkinter as tk
+        from tkinter import ttk
+        a=self.app; a.load_project(self.root/'project.json'); a.update()
+        revision=a.project[0]; edited=revision/'edited.vi.srt'; state=revision/'context-review-state.json'
+        prior=edited.read_bytes() if edited.exists() else None
+        prior_state=state.read_bytes() if state.exists() else None
+        auto=Path(a.project[2]['vi']); original=auto.read_bytes(); before=list(a.cues); requests=[]
+        try:
+            state.unlink(missing_ok=True)
+            a.context_review_button.invoke(); a.update()
+            d=next(w for w in a.winfo_children() if isinstance(w,tk.Toplevel)); self.assertEqual(d.title(),'Hiệu đính theo ngữ cảnh')
+            def walk(w):
+                yield w
+                for child in w.winfo_children(): yield from walk(child)
+            entries=[w for w in walk(d) if isinstance(w,ttk.Entry)]
+            entries[0].delete(0,'end'); entries[0].insert(0,'1')
+            entries[1].delete(0,'end'); entries[1].insert(0,'1')
+            button=next(w for w in walk(d) if isinstance(w,ttk.Button) and w.cget('text')=='Bắt đầu / Tiếp tục hiệu đính')
+            def reply(req,job,label,timeout):
+                body=json.loads(json.loads(req.data)['messages'][1]['content']); requests.append(body)
+                output='Ghi chú bối cảnh' if 'dialogue' in body else json.dumps({'translations':[{'id':r['id'],'vi':'Chào anh'} for r in body['targets']]},ensure_ascii=False)
+                return {'done':True,'done_reason':'stop','message':{'content':output}}
+            with patch('engine.preflight'),patch('engine.ollama_response',side_effect=reply),patch('app.messagebox.showinfo'),patch('app.messagebox.showerror') as error:
+                button.invoke()
+                deadline=time.monotonic()+8
+                while a.worker and time.monotonic()<deadline: a.update(); time.sleep(.03)
+                a.update(); self.assertIsNone(a.worker); self.assertFalse(error.called)
+            self.assertEqual([r['id'] for d in requests for r in d.get('targets',[])],[1])
+            self.assertEqual(a.cues[0].text,'Chào anh'); self.assertEqual(a.cues[1:],before[1:])
+            self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
+            self.assertTrue(engine.load_json(state)['complete']); self.assertEqual(auto.read_bytes(),original)
+        finally:
+            if prior is None: edited.unlink(missing_ok=True)
+            else: edited.write_bytes(prior)
+            if prior_state is None: state.unlink(missing_ok=True)
+            else: state.write_bytes(prior_state)
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)

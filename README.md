@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 103 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 117 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -86,6 +86,18 @@ Sau khi tạo xong SRT, mở đúng bản dịch trong Thư viện dự án. Ch�
 Mỗi câu được ghép với nguồn bằng cặp mốc bắt đầu/kết thúc chính xác đến mili giây và duy nhất; nếu đã chỉnh thời gian, thêm hoặc gộp câu làm mất khớp nguồn thì bỏ qua để tránh dịch nhầm. Dùng tối đa 6 câu gốc trước/sau và các bản Việt lân cận không còn chữ Hán làm ngữ cảnh, từ điển và ghi chú phim. Chỉ yêu cầu một câu; prompt văn bản không JSON, context 4096, giới hạn 160–512 token, timeout I/O 90 giây, thử lần hai với ngữ cảnh ngắn nếu cần. Không ghi kết quả bị cắt, rỗng, còn chữ Hán hoặc sai định dạng. Kiểm tra này không bảo đảm đúng ngữ nghĩa tiếng Việt. Chỉ Ollama hoặc lượt NLLB dừng an toàn sau ba lỗi liên tiếp; lượt Ollama của chế độ kết hợp chuyển các câu chưa sửa sang NLLB. Câu cả hai bộ dịch không sửa được giữ nguyên. Nhật ký ghi loại lỗi nội dung và phản hồi HTTP có giới hạn. Không khẳng định đầu ra vượt kiểm tra hình thức là đúng ngữ nghĩa.
 
 Câu sửa thành công lưu nguyên tử vào edited.vi.srt ngay; auto.vi.srt và checkpoint OCR/Whisper/dịch không bị ghi đè. Trước lần ghi đầu tạo repair-backup-*.srt trong thư mục revision từ bản đang mở. Dừng hoặc lỗi vẫn giữ các câu đã sửa, nạp lại bản biên tập khi kết thúc. Nếu file bị thay đổi từ bên ngoài, dừng thay vì ghi đè. Bấm xuất video từ Biên tập phụ đề sẽ sử dụng bản edited.vi.srt. Nút cũ **Dịch lại cả phim** vẫn dành cho quy trình dịch toàn bộ. Không cần nhận diện lại phim để sửa câu. Ảnh minh họa giao diện trước đó chưa có nút mới; xem hướng dẫn trên.
+
+### Hiệu đính theo đoạn 100 câu
+
+Đây là hậu kỳ trên bản SRT đã tạo, không nhận diện lại OCR/Whisper. Mở Biên tập phụ đề → **Hiệu đính 100 câu**. Mặc định chọn đoạn 100 câu quanh vị trí đang chọn; có thể nhập khoảng câu tùy ý hoặc chọn Cả phim. Phạm vi được chia thành đoạn tối đa 100 câu, có 10 câu nguồn chuyển tiếp ở mỗi biên nếu tồn tại. Với 1.932 cue, cả phim gồm 20 đoạn. Chọn 1–100 trước để nghe/xem lại chất lượng; đoạn kế tiếp được đề xuất khi đoạn trước hoàn tất.
+
+- Phân tích toàn đoạn qua các cửa sổ nhỏ tối đa 25 cue, giới hạn kích thước UTF-8 đầu vào, tóm tắt cuốn chiếu các sự kiện, cách xưng hô và tên. Câu nguồn bất thường rất dài chỉ trích đoạn cho bước ghi chú; không cắt nguồn khi hiệu đính. Ghi chú được chuyển sang đoạn kế tiếp, kể cả lượt chọn phạm vi liền kề nếu SRT và cấu hình vẫn khớp. AI không có nhận dạng người nói độc lập; ghi chú có thể sai, không coi là sự thật về nhân vật.
+- Hiệu đính tối đa 4 câu mỗi yêu cầu Ollama, context 4096, đầu ra có giới hạn, kèm ghi chú đoạn, từ điển, bản Việt hiện có và câu lân cận. Không ép schema; kiểm tra đúng tập ID, chia nhỏ khi dữ liệu lỗi, thử văn bản đơn cho câu khó. Không ghi đầu ra rỗng, có chữ Hán hoặc bị cắt; tránh phát sinh cảnh báo định lượng mới trên câu đã dịch. Lỗi máy chủ/kết nối dừng an toàn thay vì gửi hàng loạt yêu cầu. Giới hạn byte là heuristic, không phải tokenizer chính xác.
+- Tùy chọn NLLB CPU chỉ xử lý những câu vẫn chưa dịch hợp lệ sau lượt Ollama; không thay câu Việt hợp lệ bằng bản dịch thiếu ngữ cảnh. Nạp model khi cần, đóng khi xong. Các câu bị từ chối giữ nguyên. Chất lượng ngữ nghĩa, ngôi xưng hô và số liệu vẫn cần người dùng xem lại.
+- Khớp thời gian nguồn chính xác và duy nhất; câu đã đổi timeline không khớp bị bỏ qua. Lưu từng nhóm vào edited.vi.srt; auto.vi.srt, các câu ngoài phạm vi và cache nhận diện giữ nguyên. Tự sao lưu trước lần ghi đầu.
+- Checkpoint riêng context-review-state.json trong revision lưu phạm vi, cấu hình, tiến độ, ghi chú và mã băm nội dung. Journal trước/sau giúp nhận diện lần ghi SRT đã hoàn thành khi bị ngắt giữa hai lần ghi nguyên tử. Mở lại đúng dự án, chọn cùng phạm vi/model và tiếp tục; nếu thay SRT hay cấu hình, cần tích **Bắt đầu lượt mới (không xóa SRT đã sửa)**. Nếu muốn hiệu đính lại phạm vi đã hoàn tất cũng chọn lượt mới. Không cập nhật code hoặc thao tác file khi tác vụ đang chạy.
+
+Ảnh minh họa README là giao diện trước khi thêm nút này; chưa có ảnh app tích hợp hoàn chỉnh trên Windows.
 
 ### Khôi phục khi Ollama báo timed out
 
@@ -185,6 +197,7 @@ engine.py               Nhận diện, dịch, lưu trạng thái, FFmpeg, QC
 ocr_subtitles.py        OCR clip hoặc toàn phim, checkpoint và SRT tiếng Trung
 subtitle_pipeline.py    Hợp nhất nguồn, gộp câu, kiểm định
 repair_subtitles.py     Dịch lại chọn lọc, đối chiếu timeline và sao lưu
+context_review.py       Hiệu đính theo đoạn, ghi chú cuốn chiếu và checkpoint
 test_repair_subtitles.py Kiểm thử sửa chọn lọc
 ollama_recovery.py      Retry thích ứng và checkpoint dịch nhỏ
 test_ollama_recovery.py Kiểm thử retry/khôi phục Ollama
@@ -211,7 +224,7 @@ Mặc định dự án lưu tại `~/VietsubStudio/output`. Mỗi video có thư
 
 ## 6. Kiểm thử và nguồn tham khảo
 
-Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
+Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
 
 Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự án bên ngoài:
 - [Faster Whisper](https://github.com/SYSTRAN/faster-whisper): VAD, CUDA, INT8.
@@ -248,6 +261,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — dịch lại chọn lọc | Chọn dòng/phạm vi/câu còn chữ Trung, dịch theo ngữ cảnh, lưu edited.vi.srt sau mỗi câu, sao lưu và giữ nguyên timeline/cache. | 10/10 test module và phép thử hộp thoại Tk độc lập đạt trên Linux; cần chạy toàn bộ 97 test trên Windows. |
 
 | 2.1.0 RC1 — dịch dự phòng NLLB | Dịch lại chọn lọc có ba chế độ, ưu tiên Ollama rồi NLLB CPU cho câu còn lỗi; giữ timeline, sao lưu và lưu từng câu. | 16/16 test module và hộp thoại Tk độc lập đạt với model giả lập; cần chạy toàn bộ 103 test trên Windows. |
+
+| 2.1.0 RC1 — hiệu đính theo đoạn | Ngữ cảnh 100 cue, chuyển tiếp 10 cue, hiệu đính 4 cue/lượt, kiểm tra ID, NLLB dự phòng câu chưa dịch, journal khôi phục. | 29/29 test sửa chọn lọc và hiệu đính đạt trên Linux; hộp thoại Tk độc lập đạt; cần chạy 117 test toàn bộ Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 
