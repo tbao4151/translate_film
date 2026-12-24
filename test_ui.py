@@ -67,6 +67,37 @@ class UI(unittest.TestCase):
         self.assertTrue(any(getattr(w,'image',None) for w in walk(d)))
         a.tk.call(d.protocol('WM_DELETE_WINDOW')); a.update(); self.assertFalse(d.winfo_exists())
         a.preset.set('Cân bằng · NLLB'); a.apply_preset(); self.assertEqual(a.settings().source_mode,'whisper')
+    def test_selective_repair_dialog(self):
+        import json
+        import tkinter as tk
+        from tkinter import ttk
+        a=self.app; a.load_project(self.root/'project.json'); a.update()
+        revision=a.project[0]; edited=revision/'edited.vi.srt'; prior=edited.read_bytes() if edited.exists() else None
+        auto=Path(a.project[2]['vi']); original=auto.read_bytes(); before=list(a.cues); requests=[]
+        try:
+            a.tree.selection_set('0','2'); a.update()
+            a.repair_button.invoke(); a.update()
+            d=next(w for w in a.winfo_children() if isinstance(w,tk.Toplevel)); self.assertEqual(d.title(),'Dịch lại chọn lọc')
+            def walk(w):
+                yield w
+                for child in w.winfo_children(): yield from walk(child)
+            button=next(w for w in walk(d) if isinstance(w,ttk.Button) and w.cget('text')=='Bắt đầu dịch lại')
+            def reply(req,job,label,timeout):
+                data=json.loads(json.loads(req.data)['messages'][1]['content']); requests.append(data['translate_only'])
+                return {'done':True,'done_reason':'stop','message':{'content':'Đã dịch chọn lọc'}}
+            with patch('engine.preflight'),patch('engine.ollama_response',side_effect=reply),patch('app.messagebox.showinfo'),patch('app.messagebox.showerror') as error:
+                button.invoke()
+                deadline=time.monotonic()+8
+                while a.worker and time.monotonic()<deadline: a.update(); time.sleep(.03)
+                a.update()
+                self.assertIsNone(a.worker); self.assertFalse(error.called)
+            self.assertEqual(requests,[a.zh[0].text,a.zh[2].text])
+            self.assertEqual(a.cues[0].text,'Đã dịch chọn lọc'); self.assertEqual(a.cues[2].text,'Đã dịch chọn lọc')
+            self.assertEqual(a.cues[1],before[1]); self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
+            self.assertEqual(auto.read_bytes(),original); self.assertTrue(edited.exists()); self.assertTrue(list(revision.glob('repair-backup-*.srt')))
+        finally:
+            if prior is None: edited.unlink(missing_ok=True)
+            else: edited.write_bytes(prior)
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)

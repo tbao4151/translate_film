@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 86 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 97 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -72,10 +72,18 @@ Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn ch�
 
 2. Mở dự án đã nhận diện trong Thư viện dự án → Mở phụ đề. Trong Cài đặt nâng cao, chọn bối cảnh auto/modern/historical, điền ghi chú phim tối đa 1500 ký tự và chỉnh từ điển tên nhân vật nếu cần.
 3. Trở về Biên tập phụ đề, chọn câu đại diện rồi bấm **Dịch thử 12 câu (Ollama)**. So sánh lời thoại gốc và kết quả trong Nhật ký; phép thử không thay đổi bản dịch đang lưu.
-4. Nếu chấp nhận chất lượng, quay về Biên tập phụ đề, bấm **Dịch lại ngữ cảnh** → Bắt đầu / Tiếp tục xử lý. Không đổi video nguồn, thư mục dự án, nguồn SRT hoặc thiết lập Whisper để tái sử dụng nhận diện cũ. Bản dịch mới có revision riêng; bản cũ được giữ. Sau khi dịch, kiểm tra những đoạn quan trọng rồi xuất MP4 có dải che.
+4. Nếu chấp nhận chất lượng, quay về Biên tập phụ đề, bấm **Dịch lại cả phim** → Bắt đầu / Tiếp tục xử lý. Không đổi video nguồn, thư mục dự án, nguồn SRT hoặc thiết lập Whisper để tái sử dụng nhận diện cũ. Bản dịch mới có revision riêng; bản cũ được giữ. Sau khi dịch, kiểm tra những đoạn quan trọng rồi xuất MP4 có dải che.
 5. Nếu chỉ muốn sửa vùng che, mở ngay bản dịch hiện có, chọn câu tại cảnh có chữ gốc, bấm Xuất video → MP4 → chỉnh tỷ lệ che → Xem trước vùng che → xuất. Không cần dịch lại.
 
 ![Hộp thoại xem trước và xuất MP4](screenshots/04-xuat-video.png)
+
+### Dịch lại chọn lọc trong Biên tập phụ đề
+
+Sau khi tạo xong SRT, mở đúng bản dịch trong Thư viện dự án. Chọn câu bằng chuột, Ctrl hoặc Shift để chọn nhiều câu, sau đó bấm **Dịch lại chọn lọc** cạnh ô tìm kiếm. Hộp thoại cho phép chọn các dòng đang chọn, khoảng câu theo số thứ tự hoặc tự lọc các câu còn chữ Hán, nhãn [CHƯA DỊCH], rỗng hoặc không có chữ cái. Chế độ tự lọc không dịch lại câu chỉ có cảnh báo tốc độ đọc hoặc thời gian. Có thể nhập model Ollama cục bộ khác đã tải; thay đổi này chỉ dùng cho lượt sửa, không đổi cấu hình/cache nhận diện hay bản dịch tự động.
+
+Mỗi câu được ghép với nguồn bằng cặp mốc bắt đầu/kết thúc chính xác đến mili giây và duy nhất; nếu đã chỉnh thời gian, thêm hoặc gộp câu làm mất khớp nguồn thì bỏ qua để tránh dịch nhầm. Dùng tối đa 6 câu gốc trước/sau và các bản Việt lân cận không còn chữ Hán làm ngữ cảnh, từ điển và ghi chú phim. Chỉ yêu cầu một câu; prompt văn bản không JSON, context 4096, giới hạn 160–512 token, timeout I/O 90 giây, thử lần hai với ngữ cảnh ngắn nếu cần. Không ghi kết quả bị cắt, rỗng, còn chữ Hán hoặc sai định dạng. Kiểm tra này không bảo đảm đúng ngữ nghĩa tiếng Việt. Ba lỗi liên tiếp dừng an toàn; lỗi khác giữ nguyên câu. Nhật ký HTTP ghi chi tiết phản hồi có giới hạn.
+
+Câu sửa thành công lưu nguyên tử vào edited.vi.srt ngay; auto.vi.srt và checkpoint OCR/Whisper/dịch không bị ghi đè. Trước lần ghi đầu tạo repair-backup-*.srt trong thư mục revision từ bản đang mở. Dừng hoặc lỗi vẫn giữ các câu đã sửa, nạp lại bản biên tập khi kết thúc. Nếu file bị thay đổi từ bên ngoài, dừng thay vì ghi đè. Bấm xuất video từ Biên tập phụ đề sẽ sử dụng bản edited.vi.srt. Nút cũ **Dịch lại cả phim** vẫn dành cho quy trình dịch toàn bộ. Không cần nhận diện lại phim để sửa câu. Ảnh minh họa giao diện trước đó chưa có nút mới; xem hướng dẫn trên.
 
 ### Khôi phục khi Ollama báo timed out
 
@@ -174,6 +182,8 @@ app.py                  Giao diện desktop
 engine.py               Nhận diện, dịch, lưu trạng thái, FFmpeg, QC
 ocr_subtitles.py        OCR clip hoặc toàn phim, checkpoint và SRT tiếng Trung
 subtitle_pipeline.py    Hợp nhất nguồn, gộp câu, kiểm định
+repair_subtitles.py     Dịch lại chọn lọc, đối chiếu timeline và sao lưu
+test_repair_subtitles.py Kiểm thử sửa chọn lọc
 ollama_recovery.py      Retry thích ứng và checkpoint dịch nhỏ
 test_ollama_recovery.py Kiểm thử retry/khôi phục Ollama
 ocr_runtime.py          Cấu hình OCR CPU/CUDA, xác minh provider
@@ -199,7 +209,7 @@ Mặc định dự án lưu tại `~/VietsubStudio/output`. Mỗi video có thư
 
 ## 6. Kiểm thử và nguồn tham khảo
 
-Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
+Xem `TEST_REPORT.md`. Cài FFmpeg và Python rồi chạy `python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles`. Linux chạy GUI test qua `xvfb-run -a python -m unittest -v test_ui`. Các bài test kiểm tra luồng kỹ thuật với test double ASR/dịch, không chấm độ chính xác mô hình.
 
 Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự án bên ngoài:
 - [Faster Whisper](https://github.com/SYSTRAN/faster-whisper): VAD, CUDA, INT8.
@@ -232,6 +242,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — giới hạn sinh token | Giới hạn num_predict, timeout ngắn hơn, thử lại một câu không ép JSON, báo số câu lỗi; giữ khóa cache và checkpoint cũ. | 16/16 test helper và 2/2 test đoạn mã request đạt trên Linux; cần chạy 81 test toàn bộ trên Windows. |
 
 | 2.1.0 RC1 — cô lập câu dịch lỗi | Giữ bản nháp chưa dịch có nhãn, tiếp tục các câu khác, loại khỏi lịch sử, báo cáo QC, chặn xuất phim khi còn nhãn. | 20/20 test helper và 5/5 test trích đoạn request đạt; cần chạy 86 test toàn bộ trên Windows. |
+
+| 2.1.0 RC1 — dịch lại chọn lọc | Chọn dòng/phạm vi/câu còn chữ Trung, dịch theo ngữ cảnh, lưu edited.vi.srt sau mỗi câu, sao lưu và giữ nguyên timeline/cache. | 10/10 test module và phép thử hộp thoại Tk độc lập đạt trên Linux; cần chạy toàn bộ 97 test trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

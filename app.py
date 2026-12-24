@@ -5,6 +5,10 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import engine
+import json
+import urllib.request
+import urllib.error
+import repair_subtitles as repair
 
 HERE=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('VIETSUB_DATA',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'VietsubStudio')))
@@ -15,7 +19,7 @@ FONT='Segoe UI' if sys.platform=='win32' else 'DejaVu Sans'
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Vietsub Studio '+engine.APP_VERSION); self.geometry('1260x840'); self.minsize(1040,720); self.configure(bg=BG)
-        self.events=queue.Queue(); self.worker=None; self.stop=threading.Event(); self.project=None; self.cues=[]; self.zh=[]; self.zh_times=[]; self.active_srt=None; self.selected=None; self.dirty=False; self.preview_generation=0; self.preview_image=None; self.loading=False
+        self.events=queue.Queue(); self.worker=None; self.stop=threading.Event(); self.project=None; self.project_file=None; self.repair_reload=None; self.cues=[]; self.zh=[]; self.zh_times=[]; self.active_srt=None; self.selected=None; self.dirty=False; self.preview_generation=0; self.preview_image=None; self.loading=False
         self.v={}; self.source=tk.StringVar(value=DEFAULT_URL); self.status=tk.StringVar(value='Sẵn sàng'); self.percent=tk.DoubleVar(); self.progress_label=tk.StringVar(value='0%'); self.info=tk.StringVar(value='Chọn nguồn phim để bắt đầu.'); self.project_label=tk.StringVar(value='Chưa mở dự án'); self.qc_label=tk.StringVar(value='Chưa có phụ đề'); self.search=tk.StringVar(); self.only_issues=tk.BooleanVar(); self.from_time=tk.StringVar(); self.to_time=tk.StringVar(); self.preset=tk.StringVar(value='Cân bằng · NLLB'); self.display_mode=tk.StringVar(value='SRT / ASS — kiểm tra trước'); self.pages={}; self.nav={}; self.active_page=''; self.busy_buttons=[]; self.list_items={}; self.started_at=0.; self.progress=0.
         defaults=dataclasses.asdict(engine.Settings(output=str(Path.home()/'VietsubStudio'/'output'),glossary=str(HERE/'glossary.json')))
         for k,val in defaults.items(): self.v[k]=tk.BooleanVar(value=val) if isinstance(val,bool) else tk.StringVar(value=str(val))
@@ -151,10 +155,10 @@ class App(tk.Tk):
             except Exception as exc: messagebox.showerror('Bản dịch',str(exc),parent=self)
         self.button(f,'Mở bản dịch',open_,True).pack(anchor='e',pady=10)
     def build_editor(self,p):
-        self.header(p,'Biên tập phụ đề','Đối chiếu lời thoại, chỉnh thời gian và kiểm tra các câu cần rà soát.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); ttk.Label(r,textvariable=self.project_label,style='Muted.TLabel',wraplength=650).pack(side='left',fill='x',expand=True); self.button(r,'Mở dự án',self.open_project).pack(side='right'); self.button(r,'Mở video',self.open_video).pack(side='right',padx=6); self.button(r,'Dịch lại ngữ cảnh',self.retranslate_context).pack(side='right',padx=6)
-        r=ttk.Frame(p,style='Card.TFrame',padding=8); r.pack(fill='x',pady=(0,8)); self.label(r,'Tìm câu',style='Card.TLabel').pack(side='left',padx=(0,6)); ttk.Entry(r,textvariable=self.search,width=20).pack(side='left',fill='x',expand=True); ttk.Checkbutton(r,text='Chỉ câu cần kiểm tra',variable=self.only_issues,command=self.refresh_rows).pack(side='left',padx=9); self.button(r,'Thay thế',self.replace_dialog).pack(side='right'); self.search.trace_add('write',lambda *_: self.refresh_rows() if self.project else None)
+        self.header(p,'Biên tập phụ đề','Đối chiếu lời thoại, chỉnh thời gian và kiểm tra các câu cần rà soát.'); r=ttk.Frame(p); r.pack(fill='x',pady=(0,8)); ttk.Label(r,textvariable=self.project_label,style='Muted.TLabel',wraplength=650).pack(side='left',fill='x',expand=True); self.button(r,'Mở dự án',self.open_project).pack(side='right'); self.button(r,'Mở video',self.open_video).pack(side='right',padx=6); self.button(r,'Dịch lại cả phim',self.retranslate_context).pack(side='right',padx=6)
+        r=ttk.Frame(p,style='Card.TFrame',padding=8); r.pack(fill='x',pady=(0,8)); self.label(r,'Tìm câu',style='Card.TLabel').pack(side='left',padx=(0,6)); ttk.Entry(r,textvariable=self.search,width=20).pack(side='left',fill='x',expand=True); ttk.Checkbutton(r,text='Chỉ câu cần kiểm tra',variable=self.only_issues,command=self.refresh_rows).pack(side='left',padx=9); self.button(r,'Thay thế',self.replace_dialog).pack(side='right'); self.repair_button=self.button(r,'Dịch lại chọn lọc',self.repair_dialog); self.repair_button.pack(side='right',padx=6); self.busy_buttons.append(self.repair_button); self.search.trace_add('write',lambda *_: self.refresh_rows() if self.project else None)
         pan=ttk.Panedwindow(p,orient='horizontal'); self.editor_pan=pan; pan.pack(fill='both',expand=True); left=ttk.Frame(pan,style='Card.TFrame'); shell=ttk.Frame(pan,style='Card.TFrame',padding=8); pan.add(left,weight=1); pan.add(shell,weight=1); right=self.scroll_content(shell,card=True); pan.bind('<Configure>',lambda e:pan.sashpos(0,round(e.width*.53)) if e.width>400 else None)
-        self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='browse');
+        self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='extended');
         for k,label,w in [('no','#',42),('time','Bắt đầu',126),('vi','Tiếng Việt',225),('qc','Kiểm tra',100)]: self.tree.heading(k,text=label); self.tree.column(k,width=w,minwidth=35,stretch=k=='vi')
         hs=ttk.Scrollbar(left,orient='horizontal',command=self.tree.xview); hs.pack(side='bottom',fill='x'); sb=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set,xscrollcommand=hs.set); sb.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('warn',foreground=WARN); self.tree.bind('<<TreeviewSelect>>',self.select_cue)
         self.label(right,'Khung hình xem trước','Subheading.TLabel').pack(anchor='w'); pv=tk.Frame(right,bg='#080c12',height=168); pv.pack(fill='x',pady=(6,8)); pv.pack_propagate(False); self.preview_box=tk.Label(pv,bg='#080c12',fg=MUTED,text='Chọn một câu phụ đề',font=(FONT,10),height=8,anchor='center'); self.preview_box.pack(fill='both',expand=True); self.button(right,'Xem khung hình',self.preview_cue).pack(fill='x',pady=(0,4)); self.button(right,'Dịch thử 12 câu (Ollama)',self.sample_context).pack(fill='x',pady=(0,8))
@@ -270,6 +274,14 @@ class App(tk.Tk):
     def finished(self):
         self.worker=None; self.cancel.configure(state='disabled'); self.edit.configure(state='normal')
         for b in self.busy_buttons: b.configure(state='normal')
+        if self.repair_reload is not None:
+            path,filtered=self.repair_reload; self.repair_reload=None
+            try:
+                if self.load_project(path,force=True):
+                    self.only_issues.set(filtered); self.refresh_rows()
+            except Exception as exc:
+                self.log_line('Không nạp lại được bản biên tập: '+str(exc))
+                messagebox.showerror('Nạp lại phụ đề',str(exc),parent=self)
     def poll(self):
         try:
             for _ in range(200):
@@ -278,10 +290,19 @@ class App(tk.Tk):
                 elif kind=='progress':
                     p,t=data; self.percent.set(p); self.progress_label.set(f'{p:.0f}%'); self.status.set(t)
                 elif kind=='done':
-                    typ,result=data; self.finished(); self.percent.set(100); self.progress_label.set('100%'); self.status.set('Hoàn tất')
+                    typ,result=data; self.finished()
+                    if typ!='repair' or not result.get('stopped'):
+                        self.percent.set(100); self.progress_label.set('100%')
+                    self.status.set('Hoàn tất')
                     try:
                         if typ=='process' and result: self.load_project(Path(result[-1])/'project.json',force=True)
                         elif typ=='render': self.log_line('Video: '+str(result)); self.status.set('Đã xuất video · '+str(result)); self.show('editor'); messagebox.showinfo('Hoàn tất','Đã xuất: '+str(result),parent=self)
+                        elif typ=='repair':
+                            msg=f'Đã sửa {result["fixed"]} câu; {result["failed"]} chưa sửa được; {result["skipped"]} giữ nguyên.'
+                            if result['stopped']: msg+=f' Dừng an toàn, còn {result["remaining"]} câu chưa xử lý.'
+                            if result.get('backup'): self.log_line('Bản sao lưu: '+result['backup'])
+                            self.log_line(msg); self.status.set(msg); self.show('editor')
+                            messagebox.showinfo('Dịch lại chọn lọc',msg+' Các thay đổi thành công đã lưu vào edited.vi.srt.',parent=self)
                         elif typ=='inspect': self.info.set(result); self.status.set('Đã kiểm tra nguồn')
                         elif typ=='environment':
                             for name,ok,detail in result: self.log_line(f'{name}: {"OK" if ok else "CHƯA CÓ"} — {detail}')
@@ -316,7 +337,7 @@ class App(tk.Tk):
         self.v['allow_youtube'].set(False); self.source.set(str(v)); self.preset.set('Tùy chỉnh'); self.display_mode.set({'srt':'SRT / ASS — kiểm tra trước','hard':'MP4 — phụ đề cố định','soft':'MKV — bật / tắt phụ đề'}.get(self.v['mode'].get(),'SRT / ASS — kiểm tra trước'))
         if resume or not m.get('complete_subtitles',auto.exists()) or not auto.exists(): self.show('new'); self.status.set('Đã nạp thiết lập. Bấm Bắt đầu / Tiếp tục xử lý.'); return False
         active=edited if edited.exists() else auto; cues=engine.read_srt(active); zh=engine.read_srt(m['zh']) if Path(m['zh']).exists() else []
-        self.loading=True; self.project=(root,v,m); self.cues=cues; self.zh=zh; self.zh_times=[c.start for c in zh]; self.active_srt=active; self.dirty=False; self.selected=None; self.search.set(''); self.only_issues.set(False); self.project_label.set(f'{v.name}  |  {engine.timestamp(m["duration"])}  |  {active.name}'); self.loading=False; self.refresh_rows(select=0); self.show('editor'); self.status.set('Đã mở dự án.'); return True
+        self.loading=True; self.project=(root,v,m); self.project_file=Path(path); self.cues=cues; self.zh=zh; self.zh_times=[c.start for c in zh]; self.active_srt=active; self.dirty=False; self.selected=None; self.search.set(''); self.only_issues.set(False); self.project_label.set(f'{v.name}  |  {engine.timestamp(m["duration"])}  |  {active.name}'); self.loading=False; self.refresh_rows(select=0); self.show('editor'); self.status.set('Đã mở dự án.'); return True
     def source_text(self,c):
         if not self.zh: return ''
         j=bisect.bisect_left(self.zh_times,c.start); ids=range(max(0,j-2),min(len(self.zh),j+3)); nearest=min(ids,key=lambda i:abs(self.zh[i].start-c.start)); return self.zh[nearest].text
@@ -420,6 +441,57 @@ class App(tk.Tk):
                 except Exception as e: self.events.put(('preview_error',(gen,str(e))))
             threading.Thread(target=run,daemon=True).start()
         except Exception as e: messagebox.showerror('Xem trước',str(e),parent=self)
+    def repair_dialog(self):
+        if self.worker or not self.project or not self.zh or not self.project_file:
+            return
+        if not self.ensure_saved(): return
+        selected=sorted(int(i) for i in self.tree.selection())
+        errors=repair.select_rows(self.cues,'errors')
+        d=tk.Toplevel(self); d.title('Dịch lại chọn lọc'); d.geometry('600x455'); d.configure(bg=BG); d.transient(self); d.grab_set()
+        f=ttk.Frame(d,padding=18); f.pack(fill='both',expand=True)
+        self.label(f,'Dịch lại theo ngữ cảnh','Heading.TLabel').pack(anchor='w')
+        self.label(f,'Chỉ thay câu được chọn. Dùng lời thoại gốc và các câu trước/sau; giữ nguyên thời gian và bản dịch tự động.', 'Muted.TLabel',wraplength=550).pack(anchor='w',pady=(6,12))
+        scope=tk.StringVar(value='selected' if selected else 'errors')
+        for value,title in [('selected',f'Các câu đang chọn ({len(selected)})'),('range','Khoảng câu theo số thứ tự'),('errors',f'Còn chữ Trung / chưa dịch / không có chữ ({len(errors)})')]:
+            ttk.Radiobutton(f,text=title,variable=scope,value=value).pack(anchor='w',pady=4)
+        rr=ttk.Frame(f); rr.pack(fill='x',pady=(4,8))
+        first=tk.StringVar(value=str(selected[0]+1 if selected else 1)); last=tk.StringVar(value=str(selected[-1]+1 if selected else 1))
+        self.label(rr,'Từ câu').pack(side='left'); ttk.Entry(rr,textvariable=first,width=9).pack(side='left',padx=8)
+        self.label(rr,'Đến câu').pack(side='left'); ttk.Entry(rr,textvariable=last,width=9).pack(side='left',padx=8)
+        rr=ttk.Frame(f); rr.pack(fill='x',pady=6); self.label(rr,'Model Ollama').pack(side='left')
+        model=tk.StringVar(value=self.v['ollama_model'].get()); ttk.Entry(rr,textvariable=model).pack(side='left',fill='x',expand=True,padx=(12,0))
+        self.label(f,'Ctrl/Shift để chọn nhiều dòng trước khi mở hộp này. Kết quả hợp lệ được lưu ngay vào edited.vi.srt, có bản sao lưu trước khi sửa. Câu lỗi giữ nguyên; không nhận diện lại phim.', 'Muted.TLabel',wraplength=550).pack(anchor='w',pady=10)
+        def start():
+            try:
+                chosen=scope.get()
+                rows=repair.select_rows(self.cues,chosen,selected=selected,first=int(first.get()) if chosen=='range' else None,last=int(last.get()) if chosen=='range' else None)
+                if not rows:
+                    messagebox.showinfo('Dịch lại chọn lọc','Không có câu phù hợp trong phạm vi này.',parent=d); return
+                s=dataclasses.replace(self.settings(),translator='ollama',ollama_model=model.get().strip(),review_mode='off',mode='srt')
+                s.validate()
+                root,video,meta=self.project; source=Path(meta['zh']); active=Path(self.active_srt)
+                expected_zh=list(self.zh); expected_vi=list(self.cues)
+                reload_path=self.project_file
+                lock_root=root.parent.parent if root.parent.name=='revisions' else root
+                def run(j):
+                    engine.preflight(str(video),s,j,translation_only=True)
+                    glossary=engine.load_glossary(s.glossary)
+                    def ask(payload,label,timeout):
+                        req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode('utf-8'),headers={'Content-Type':'application/json'})
+                        try:
+                            return engine.ollama_response(req,j,label,timeout=timeout)
+                        except urllib.error.HTTPError as exc:
+                            detail=exc.read(2048).decode('utf-8','replace'); exc.close()
+                            raise RuntimeError(f'HTTP {exc.code}: {detail[:400]}') from exc
+                    with engine.project_lock(lock_root):
+                        return repair.repair_file(source,active,expected_zh,expected_vi,rows,
+                            read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text,
+                            model=s.ollama_model,style=s.dialogue_style,context=s.film_context,names=glossary['names'],
+                            ask=ask,check=j.check,log=j.log,progress=j.progress,aliases=lambda t:engine.replace_aliases(t,glossary))
+                self.repair_reload=(reload_path,self.only_issues.get())
+                d.destroy(); self.launch(run,'repair'); self.show('log')
+            except Exception as exc: messagebox.showerror('Dịch lại chọn lọc',str(exc),parent=d)
+        self.button(f,'Bắt đầu dịch lại',start,True).pack(anchor='e',pady=(4,0))
     def retranslate_context(self):
         if self.worker or not self.project or not self.ensure_saved(): return
         self.source.set(str(self.project[1])); self.v['translator'].set('ollama'); self.preset.set('Ngữ cảnh · Ollama'); self.v['mode'].set('srt'); self.display_mode.set('SRT / ASS — kiểm tra trước')
