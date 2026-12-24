@@ -100,6 +100,8 @@ class BrowserReview(unittest.TestCase):
                     wait_for(page, "() => document.querySelector('#fontStatus').textContent.includes('22')")
                     self.assertEqual(review.font_size,22)
                     page.locator('#loop').uncheck()
+                    page.locator('#prev').click()
+                    wait_for(page, "() => document.querySelector('#heading').textContent.startsWith('Câu 1 /')")
                     page.locator('video').evaluate('(v)=>{v.pause();v.currentTime=3.2}')
                     wait_for(page, "() => Math.abs(document.querySelector('video').currentTime-3.2)<.02 && !document.querySelector('video').seeking")
                     page.locator('#splitCue').click()
