@@ -128,6 +128,11 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Tạo clip mẫu 8 giây MP4 H.264/AAC bằng FFmpeg với hình tổng hợp và âm sine. Phép thử Playwright/Chromium bị chặn ở bước mở localhost (`ERR_BLOCKED_BY_ADMINISTRATOR`), chưa chạy qua các thao tác phát tiếng/hình, overlay, lặp và lưu từ trình duyệt. Không có ảnh giao diện mới đã kiểm chứng.
 - Thêm bài test_video_review_dialog trong test_ui.py để kiểm tra liên kết với ManualSession, lưu SRT thật, giữ timeline và đồng bộ bảng Tk. Chưa chạy bài tích hợp này hoặc bộ test_engine/test_ui đầy đủ vì môi trường container không truy cập được GitHub để checkout repo. Cần chạy test.bat (145 test dự kiến) và thử video có tiếng bằng Chrome/Edge trên Windows trước khi merge main. Không kiểm thử AI/GPU/YouTube trong lần thay đổi này.
 
+## Kiểm thử lại bàn biên tập (24/12/2026)
+
+- Chạy lại `python -m unittest -v test_video_review` trong container Linux Python 3.13.5: 5/5 đạt, không skip (0,557 giây). Chạy lại browser_check.py bằng Chromium: vẫn bị chính sách môi trường chặn loopback (ERR_BLOCKED_BY_ADMINISTRATOR); quyền GitHub admin/push đã được xác nhận và không liên quan hạn chế này.
+- Bổ sung workflow GitHub Actions cho Ubuntu và Windows, dùng video tổng hợp và model giả lập. `test_video_review_browser.py` yêu cầu Chrome + Playwright, thử giải mã tín hiệu audio thực, tua/lặp/overlay và lưu SRT qua HTTP. Chưa có kết quả CI tại thời điểm commit. Không tuyên bố đã kiểm thử phát phim người dùng.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

@@ -301,6 +301,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | 2.1.0 RC1 — biên tập cùng video (nhánh thử) | Bàn biên tập loopback, phát phim gốc, tua theo câu, lặp ngữ cảnh, xem trước chữ Việt và lưu từng câu. | 5/5 test giao thức đạt trên Linux; kiểm tra cú pháp đạt; chưa xác minh phát video/tiếng, test tích hợp đầy đủ và Windows. |
 
+| 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | Chờ kết quả GitHub Actions; không dùng phim người dùng hay model AI. |
+
 ## 9. Quy định cập nhật tài liệu
 
 `README.md` là tài liệu giới thiệu, cài đặt, sử dụng và trạng thái hiện hành của ứng dụng. Mỗi lần cập nhật mã nguồn phải rà soát và cập nhật README trong cùng thay đổi: chức năng, thao tác giao diện, yêu cầu cài đặt, cấu hình, giới hạn, lịch sử phiên bản và trạng thái kiểm thử tương ứng. Với sửa lỗi nội bộ, ghi ngắn gọn nội dung sửa trong lịch sử thay đổi, không sửa các hướng dẫn không bị ảnh hưởng. Xem [AGENTS.md](AGENTS.md) để biết quy trình dành cho lập trình viên và agent. Kết quả kiểm thử chi tiết lưu tại [TEST_REPORT.md](TEST_REPORT.md); không ghi nhận tính năng hoặc bài kiểm thử chưa thực hiện là đã hoàn thành.
