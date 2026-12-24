@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 145 bài kiểm thử dự kiến (gồm 6 bài mới chưa chạy toàn bộ), bao gồm kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 145 bài kiểm thử ngoại tuyến, bao gồm kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -112,7 +112,7 @@ Câu sửa thành công lưu nguyên tử vào edited.vi.srt ngay; auto.vi.srt v
 - Chỉ ghi edited.vi.srt bằng khóa dự án và ghi nguyên tử; sao lưu manual-backup-*.srt trước lần thay đổi đầu tiên trong mỗi phiên mở hộp thoại. Kiểm tra snapshot nguồn/bản tự động/bản biên tập, từ chối nếu tệp đã đổi bên ngoài. Không thay auto.vi.srt, cache hay gọi AI. Đóng hộp thoại để cập nhật bảng chính; xuất video dùng bản đã sửa.
 - Nên sửa thủ công sau khi hoàn tất hiệu đính. Nếu tiếp tục hiệu đính một phạm vi đã sửa thủ công, AI vẫn có thể sửa lại các dòng trong phạm vi; chưa có tính năng khóa từng câu. Checkpoint hiệu đính cũ có thể không còn khớp hash SRT; không xóa SRT, chọn lượt mới nếu muốn hiệu đính tiếp trên bản đã sửa.
 
-### Biên tập cùng video (thử nghiệm)
+### Biên tập cùng video
 
 Mở dự án đã tạo SRT, chọn câu trong trang **Biên tập phụ đề**, rồi bấm **Biên tập cùng video** dưới phần xem khung hình. Cửa sổ desktop mở một tab trên trình duyệt mặc định (Chrome/Edge hoặc trình duyệt tương thích) qua địa chỉ loopback 127.0.0.1 với cổng và mã phiên ngẫu nhiên; giữ cửa sổ ứng dụng mở. Không cần cài thêm thư viện Python hoặc máy chủ ngoài. Video và phụ đề không được gửi lên mạng; chỉ file video của dự án được phục vụ qua phiên cục bộ, không mở cả thư mục.
 
@@ -122,7 +122,7 @@ Mở dự án đã tạo SRT, chọn câu trong trang **Biên tập phụ đề*
 - Bấm **Kết thúc biên tập** để desktop cập nhật bảng SRT; nếu đóng tab trước, dùng **Mở lại trình duyệt** hoặc **Đóng phiên** trong ứng dụng. Chỉ nội dung đã bấm Lưu được giữ. Không chia sẻ địa chỉ phiên; không đóng ứng dụng trong khi đang lưu.
 - Playback phụ thuộc codec do trình duyệt hỗ trợ, ưu tiên MP4 H.264 + AAC. Một số MKV, HEVC hoặc codec audio không phát được; vẫn dùng được biên tập văn bản cũ. Chưa có tự động chuyển mã hoặc chọn track audio trong chế độ mới. Đổi timestamp, tách/gộp và xuất video tiếp tục thực hiện ở desktop. Không chạy lại OCR/Whisper/Ollama khi biên tập. Ảnh giao diện README hiện là phiên bản trước chế độ này.
 
-Trạng thái nhánh thử: 5/5 kiểm thử giao thức cục bộ và cú pháp Python/JavaScript đạt trên Linux. Chromium trong môi trường kiểm thử từ chối localhost nên chưa xác minh phát video/âm thanh và thao tác trình duyệt đầu-cuối; cần chạy toàn bộ test và thử phim trên Windows trước khi tích hợp main.
+Đã kiểm thử qua [GitHub Actions](https://github.com/tbao4151/translate_film/actions/runs/51541436848): 145/145 bài ngoại tuyến và 1/1 bài Chrome trên mỗi hệ điều hành Windows và Linux. Video tổng hợp H.264/AAC có tín hiệu audio đã được kiểm tra đầu-cuối (tua, giải mã audio, overlay, lặp đoạn, lưu SRT và bảo toàn video gốc). Chưa kiểm chứng phim thật hoặc codec ngoài cấu hình mẫu trên máy người dùng.
 
 ### Khôi phục khi Ollama báo timed out
 
@@ -299,9 +299,9 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | 2.1.0 RC1 — thích ứng hiệu đính | Tự chuyển sang từng câu sau hai phản hồi nhóm không hợp lệ; bảo toàn bản cũ khi đề xuất bị từ chối, không dừng nhầm; giữ checkpoint 250 câu/lượt. | 50/50 test module đạt trên Linux; cần chạy 139 test toàn bộ Windows. |
 
-| 2.1.0 RC1 — biên tập cùng video (nhánh thử) | Bàn biên tập loopback, phát phim gốc, tua theo câu, lặp ngữ cảnh, xem trước chữ Việt và lưu từng câu. | 5/5 test giao thức đạt trên Linux; kiểm tra cú pháp đạt; chưa xác minh phát video/tiếng, test tích hợp đầy đủ và Windows. |
+| 2.1.0 RC1 — biên tập cùng video | Bàn biên tập loopback, phát phim gốc, tua theo câu, lặp ngữ cảnh, xem trước chữ Việt và lưu từng câu. | 145/145 bài offline + 1/1 smoke test Chrome trên cả Windows và Linux; video mẫu. |
 
-| 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | 145/145 bài offline Linux đạt; Windows lần đầu 143/145, hai lỗi so sánh đường dẫn 8.3. Đã sửa bài test đường dẫn và harness CSP, chờ CI chạy lại. |
+| 2.1.0 RC1 — CI kiểm tra bàn biên tập | Thêm kiểm thử Chrome thực tế với clip tổng hợp H.264/AAC, kiểm tra tín hiệu audio, overlay, lặp đoạn và ghi SRT; workflow Linux/Windows. | CI xanh cả Windows/Linux; đã sửa hai assertion đường dẫn 8.3 và harness CSP mà không thay logic sản phẩm. |
 
 ## 9. Quy định cập nhật tài liệu
 

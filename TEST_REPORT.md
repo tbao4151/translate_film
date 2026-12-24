@@ -137,6 +137,17 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 
 - CI Windows lần chạy [51541077173](https://github.com/tbao4151/translate_film/actions/runs/51541077173): 143/145 bài đạt, 2 bài thất bại (20,189 giây), không skip. Hai lỗi tại test_chunk_checkpoint_cancel_resume và test_project_listing do cùng đường dẫn được biểu diễn dạng 8.3 (RUNNER~1) và dạng đầy đủ (runneradmin). Sửa hai assertion dùng Path.samefile để xác minh chính xác cùng đối tượng trên hệ thống tệp, không thay đổi engine, cơ chế checkpoint hoặc đường dẫn lưu dự án. Các bài mới của bàn biên tập đều đạt. Smoke test Chrome Windows chưa chạy do bộ offline thất bại; sẽ chạy lại trong CI.
 
+### Kết quả cuối (commit 1e7672f)
+
+[GitHub Actions run 51541436848](https://github.com/tbao4151/translate_film/actions/runs/51541436848) kết thúc thành công trên cả hai hệ điều hành, Python 3.12.16.
+
+| Môi trường | Offline suite | Chrome smoke test |
+|---|---:|---:|
+| Ubuntu | 145/145, 11,260 giây, không skip | 1/1 |
+| Windows | 145/145, 21,736 giây, không skip | 1/1 |
+
+Chrome thật trên CI phát clip tổng hợp MP4 H.264/AAC, tua đúng câu, giải mã tín hiệu audio không im lặng bằng Web Audio API, overlay theo văn bản sửa trực tiếp, dừng/lặp đoạn, che chữ, lưu và chuyển câu, kết thúc phiên; không phát sinh page error. SRT thật lưu đúng nội dung/timestamp, có backup, bản auto và SHA-256 video gốc giữ nguyên. Các kiểm thử AI trong offline suite dùng mock; không chạy lại model, GPU, check_audio_decode.py (probe Faster Whisper) hoặc YouTube. Không có dữ liệu phim thật của người dùng để xác nhận chất lượng dịch, timing hay codec cụ thể. Bản cập nhật báo cáo này chỉ thay tài liệu, không thay mã đã được CI xác minh.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
