@@ -209,6 +209,8 @@ class UI(unittest.TestCase):
                 result=post('save',{'index':0,'text':'Bản sửa cùng video','expected':before[0].text,'revision':state['saved']})
                 self.assertEqual(result['text'],'Bản sửa cùng video')
                 self.assertEqual(post('style',{'font_size':25})['font_size'],25)
+                deleted=post('timeline',{'operation':'delete','index':1,'revision':result['saved']})
+                self.assertEqual(len(deleted['cues']),len(before)-1)
                 self.assertTrue(post('finish',{})['ok'])
                 deadline=time.monotonic()+4
                 while d.winfo_exists() and time.monotonic()<deadline:
@@ -216,8 +218,9 @@ class UI(unittest.TestCase):
                 self.assertFalse(d.winfo_exists())
                 self.assertEqual(a.v['font_size'].get(),'25')
                 self.assertEqual(a.cues[0].text,'Bản sửa cùng video')
-                self.assertEqual(a.cues[1:],before[1:])
-                self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
+                self.assertEqual(a.cues[1:],before[2:])
+                self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in [before[0],*before[2:]]])
+                self.assertEqual(engine.read_srt(edited),a.cues)
                 self.assertEqual(engine.read_srt(edited)[0].text,'Bản sửa cùng video')
                 self.assertEqual(auto.read_bytes(),original)
         finally:
