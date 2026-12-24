@@ -442,6 +442,8 @@ class App(tk.Tk):
         except Exception as e: messagebox.showerror('Dịch thử',str(e),parent=self)
     def export_dialog(self):
         if self.worker or not self.project or not self.save_edits(): return
+        if any(engine.is_deferred(c.text) for c in self.cues):
+            messagebox.showwarning('Còn câu chưa dịch','Bật Chỉ câu cần kiểm tra hoặc tìm [CHƯA DỊCH], sửa rồi lưu SRT trước khi xuất video.',parent=self); return
         d=tk.Toplevel(self); d.title('Xuất video'); d.geometry('650x630'); d.configure(bg=BG); d.transient(self); d.grab_set()
         f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True); self.label(f,'Xuất phim có Vietsub','Heading.TLabel').pack(anchor='w')
         mode=tk.StringVar(value='MP4 — phụ đề cố định'); ttk.Combobox(f,textvariable=mode,state='readonly',values=('MP4 — phụ đề cố định','MKV — bật / tắt phụ đề')).pack(fill='x',pady=8)

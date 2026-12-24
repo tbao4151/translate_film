@@ -120,11 +120,15 @@ def validate_groups(cues, groups):
     return groups
 
 
+from ollama_recovery import is_deferred
+
+
 def translation_issues(zh, vi, glossary=None, duration=None):
     """Deterministic flags; these are not a guarantee of semantic correctness."""
     vi = vi.strip() if isinstance(vi,str) else ''
     flags=[]
     if not vi: return ['Bản dịch rỗng']
+    if is_deferred(vi): flags.append('Chưa dịch')
     if HAN.search(vi): flags.append('Còn chữ Trung')
     if not any(c.isalpha() and not HAN.match(c) for c in vi): flags.append('Không có lời thoại tiếng Việt')
     norm=unicodedata.normalize('NFC',vi).casefold()
@@ -143,4 +147,4 @@ def translation_issues(zh, vi, glossary=None, duration=None):
 
 
 def hard_issues(flags):
-    return any(x in ('Còn chữ Trung','Bản dịch rỗng','Không có lời thoại tiếng Việt') for x in flags)
+    return any(x in ('Chưa dịch','Còn chữ Trung','Bản dịch rỗng','Không có lời thoại tiếng Việt') for x in flags)

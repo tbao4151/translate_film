@@ -75,6 +75,13 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Linux Python 3.13.5: `python -m py_compile ollama_recovery.py test_ollama_recovery.py` đạt; `python -m unittest -v test_ollama_recovery`: **16/16 đạt, 0 skip, 0,006 giây**. Thử giới hạn token, timeout, dữ liệu sai, fallback, hủy, checkpoint; dùng phản hồi giả lập.
 - Thêm hai test vào test_engine để xác minh payload giới hạn và fallback, từ chối kết quả bị cắt. Đã chạy lại hai tình huống trên đoạn mã ollama_response và OllamaTranslator._request trích nguyên văn từ bản staged, với các phụ thuộc xung quanh và HTTP giả lập: 2/2 đạt. Đối chiếu độ dài 8271 ký tự và fingerprint của đoạn mã với bản staged trùng khớp. Chạy cả helper và test trích đoạn: 18/18 đạt, 0 skip, 0,011 giây. Chưa chạy toàn bộ suite (81 bài) với mã nguồn hiện hành trên Linux/Windows vì môi trường không clone được repo qua DNS; chưa thử model Ollama thật với câu 969. Người dùng cần chạy test.bat, tiếp tục đúng dự án. Nếu vẫn kẹt, cần kiểm tra văn bản nguồn và server.log.
 
+## Cô lập lỗi nội dung ở một câu (24/12/2026)
+
+- Ảnh người dùng: phim đã qua câu 969, dừng ở 66%, lỗi Invalid plain translation tại câu 1199 sau khi tách nhóm 1197–1200. Chưa có văn bản nguồn/đầu ra model để xác định lý do chính xác.
+- Bản sửa phân loại lỗi nội dung tại cue đơn, giữ nguyên lời gốc với nhãn [CHƯA DỊCH] trong bản nháp có đủ timeline. Không đổi khóa nhận diện/dịch, không đổi model, không thay bản dịch đã checkpoint. Không dùng nhãn chưa dịch làm lịch sử dịch hoặc tự kiểm định lại ngay. Ba lỗi nội dung liên tiếp trong cùng lượt chạy dừng để kiểm tra hệ thống. Lỗi timeout kéo dài, kết nối, lỗi server/cancel vẫn dừng. Không coi nhãn là dịch thành công.
+- Khi hoàn tất, translation_qc.json có deferred và meta có unresolved_count (tính trên bản nháp tự động); UI lọc câu lỗi và cho sửa tay. MP4/MKV tự động bị bỏ qua khi còn nhãn, engine.render và hộp thoại xuất chặn nếu SRT đang dùng còn nhãn. Không tự dịch lại marker đã checkpoint.
+- Linux Python 3.13.5: py_compile helper/test thành công; chạy python -m unittest -v test_ollama_recovery test_request_extract: **25/25 đạt, 0 skip, 0,022 giây** (20 helper, 5 test đoạn mã request với HTTP giả lập). Đoạn trích request đối chiếu 8926 ký tự, fingerprint 7c319e7a với bản cập nhật. Kiểm tra lỗi riêng lẻ, giữ các cue sau, loại khỏi history, giới hạn ba lỗi, checkpoint, phân biệt lỗi hệ thống. Bổ sung một bài tích hợp test_engine về xử lý cả video, QC, giữ cache và chặn xuất; chưa chạy bài tích hợp và toàn bộ 86 bài sau cập nhật do clone repo bị chặn DNS. Chưa chạy Ollama thật ở cue 1199. Cần test.bat và tiếp tục dự án trên Windows.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

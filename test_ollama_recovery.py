@@ -5,7 +5,8 @@ import unittest
 from urllib.error import URLError
 
 from ollama_recovery import (RetryPolicy, is_timeout, resumable_batch, generation_budget,
-                             check_generation, plain_translation)
+                             check_generation, plain_translation, CueContentError, DeferredState,
+                             is_deferred, ServiceResponseError)
 
 
 class Cancelled(Exception):
@@ -173,3 +174,45 @@ class CheckpointTests(unittest.TestCase):
             partial=Path(d)/'p'; partial.write_text('["a", "b"]',encoding='utf-8')
             result=resumable_batch(partial,0,2,lambda p:json.loads(p.read_text(encoding='utf-8')),lambda *a:self.fail('saved'),lambda *a:self.fail('translated'),noop,noop)
             self.assertEqual(result,['a','b'])
+
+
+class DeferredTests(unittest.TestCase):
+    def test_invalid_single_cue_is_typed_content_error(self):
+        p=RetryPolicy()
+        def bad(*a): raise ValueError('bad content')
+        with self.assertRaises(CueContentError):
+            p.request(1,bad,lambda:self.fail('split'),noop,noop,Cancelled,bad)
+
+    def test_transport_and_server_errors_are_not_deferrable(self):
+        for exc in (TimeoutError(), OSError('connection refused'), ServiceResponseError('runner failed')):
+            with self.subTest(exc=exc):
+                p=RetryPolicy()
+                def bad(*a): raise exc
+                with self.assertRaises(RuntimeError) as raised:
+                    p.request(1,bad,lambda:self.fail('split'),noop,noop,Cancelled,bad)
+                self.assertNotIsInstance(raised.exception,CueContentError)
+        with self.assertRaises(ServiceResponseError): check_generation({'error':'runner failed'})
+
+    def test_deferred_marker_and_circuit_breaker(self):
+        state=DeferredState()
+        self.assertEqual(state.mark('少爷'),'[CHƯA DỊCH] 少爷')
+        self.assertTrue(is_deferred(state.mark('你好')))
+        with self.assertRaisesRegex(RuntimeError,'Ba câu'): state.mark('再见')
+        state.success()
+        self.assertTrue(is_deferred(state.mark('再见')))
+        self.assertFalse(is_deferred('Thiếu gia'))
+
+    def test_checkpoint_preserves_deferred_source_and_other_cues(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'p.json'; state=DeferredState(); calls=[]
+            def translate(a,b,accepted):
+                calls.append(a)
+                if a==1: return [state.mark('少爷')]
+                if a==2: raise OSError('test disconnect')
+                return ['Xin chào']
+            load=lambda p:json.loads(p.read_text(encoding='utf-8'))
+            save=lambda p,v:p.write_text(json.dumps(v,ensure_ascii=False),encoding='utf-8')
+            with self.assertRaises(OSError):
+                resumable_batch(path,0,3,load,save,translate,noop,noop,1)
+            self.assertEqual(load(path),['Xin chào','[CHƯA DỊCH] 少爷'])
+            self.assertEqual(resumable_batch(path,0,3,load,save,lambda a,b,c:['Tạm biệt'],noop,noop,1),['Xin chào','[CHƯA DỊCH] 少爷','Tạm biệt'])

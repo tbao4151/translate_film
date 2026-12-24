@@ -199,6 +199,35 @@ class Integration(unittest.TestCase):
             self.assertFalse(partials[0].exists())
             self.assertEqual(len(engine.read_srt(self.meta(root)['vi'])),20)
             self.assertEqual(len(list(root.glob('.cache/asr_*/all.json'))),1)
+    def test_isolated_invalid_cue_preserves_draft_and_blocks_render(self):
+        import io
+        video=self.make_video(duration=8,size='160x90',fps=2,audio=False)
+        source=self.source_srt([engine.Cue(i,i+.8,t) for i,t in enumerate(['你好','少爷','再见','好的','谢谢'])])
+        s=engine.Settings(str(self.out),source_srt=str(source),translator='ollama',review_mode='full',mode='soft')
+        requests=[]
+        def fake(req,timeout):
+            payload=json.loads(req.data); data=json.loads(payload['messages'][1]['content']); requests.append(data)
+            if 'format' not in payload:
+                raw={'done':True,'message':{'content':'少爷'}}
+            elif 1 in [x['id'] for x in data['lines']]:
+                raw={'done':True,'done_reason':'length','message':{'content':'{}'}}
+            else:
+                raw={'done':True,'message':{'content':json.dumps({'translations':[{'id':x['id'],'vi':'Được rồi'} for x in data['lines']]})}}
+            return io.BytesIO(json.dumps(raw).encode())
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            root=engine.process_video(video,s,self.job)
+        m=self.meta(root); rev=Path(m['revision']); draft=engine.read_srt(m['vi'])
+        self.assertEqual(len(draft),5); self.assertEqual(draft[1].text,'[CHƯA DỊCH] 少爷')
+        self.assertEqual(draft[4].text,'Được rồi'); self.assertEqual(m['unresolved_count'],1)
+        self.assertFalse((rev/'auto.vietsub.mkv').exists())
+        self.assertEqual(engine.load_json(rev/'translation_qc.json')['deferred'][0]['id'],2)
+        self.assertTrue(all(1 not in [x['id'] for x in d['lines']] for d in requests if 'draft_review' in d))
+        self.assertFalse(any('[CHƯA DỊCH]' in str(d.get('previous_translations',[])) for d in requests))
+        with self.assertRaisesRegex(ValueError,'CHƯA DỊCH'):
+            engine.render(video,Path(m['vi']),rev/'blocked.mkv',s,self.job)
+        with patch('engine.urllib.request.urlopen',side_effect=AssertionError('checkpoint should be reused')):
+            engine.process_video(video,s,self.job)
+        self.assertEqual(engine.read_srt(m['vi']),draft)
     def test_mask_pixels_and_preview(self):
         # Real FFmpeg: bright source with burned-in white rectangle in bottom 10%.
         video=self.d/'burned.mp4'; self.job.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=5:d=2','-vf','drawbox=x=60:y=160:w=200:h=10:color=white:t=fill','-c:v','libx264','-pix_fmt','yuv420p',video],quiet=True)

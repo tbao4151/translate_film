@@ -24,7 +24,7 @@ import time
 import urllib.request
 import subtitle_pipeline as pipeline
 from ollama_recovery import (RetryPolicy, resumable_batch, generation_budget,
-                             check_generation, plain_translation)
+                             check_generation, plain_translation, CueContentError, DeferredState, is_deferred)
 from urllib.parse import urlparse, parse_qs
 
 VIDEO_EXTS = {'.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts'}
@@ -356,10 +356,10 @@ def ollama_response(req,job,label,timeout=240):
 
 
 class OllamaTranslator:
-    def __init__(self,s,glossary,job): self.model=s.ollama_model; self.glossary=glossary; self.style=s.dialogue_style; self.film_context=s.film_context; self.review_mode=s.review_mode; self.history={}; self.retry=RetryPolicy(); job.log('Dịch theo ngữ cảnh qua Ollama cục bộ: '+self.model)
+    def __init__(self,s,glossary,job): self.model=s.ollama_model; self.glossary=glossary; self.style=s.dialogue_style; self.film_context=s.film_context; self.review_mode=s.review_mode; self.history={}; self.retry=RetryPolicy(); self.allow_deferred=False; self.deferred=DeferredState(); job.log('Dịch theo ngữ cảnh qua Ollama cục bộ: '+self.model)
     def set_history(self,translations):
         # Reconstruct context from accepted checkpoints, including after restart.
-        self.history={i:translations[i].text for i in range(max(0,len(translations)-12),len(translations))}
+        self.history={i:translations[i].text for i in range(max(0,len(translations)-12),len(translations)) if not is_deferred(translations[i].text)}
     def _request(self,cues,start,end,job,drafts=None):
         action='Kiểm định' if drafts is not None else 'Dịch'
         label=f'{action} câu {start+1}' if end-start==1 else f'{action} câu {start+1}–{end}'
@@ -382,8 +382,10 @@ class OllamaTranslator:
             lines=json.loads(raw['message']['content'])['translations']; ids=[x['id'] for x in lines]
             if len(ids)!=end-start or any(type(i) is not int for i in ids) or set(ids)!=set(range(start,end)): raise ValueError('ID phụ đề bị thiếu hoặc trùng.')
             vals={x['id']:replace_aliases(x['vi'],self.glossary) for x in lines if isinstance(x['vi'],str)}
-            if len(vals)!=len(ids) or any(not v for v in vals.values()): raise ValueError('Phụ đề rỗng.')
-            job.check(); return [vals[i] for i in range(start,end)]
+            if len(vals)!=len(ids) or any(not v or is_deferred(v) for v in vals.values()): raise ValueError('Phụ đề rỗng hoặc chứa nhãn chưa dịch.')
+            job.check()
+            if drafts is None: self.deferred.success()
+            return [vals[i] for i in range(start,end)]
         def single_plain(timeout):
             # Avoid a stuck structured-output grammar; keep the selected local model.
             source=cues[start].text
@@ -406,11 +408,12 @@ class OllamaTranslator:
             if pipeline.hard_issues(pipeline.translation_issues(source,text,self.glossary)):
                 raise ValueError('Bản dịch dự phòng không hợp lệ.')
             job.check()
+            if drafts is None: self.deferred.success()
             return [text]
         def split():
             middle=(start+end)//2
             left=self._request(cues,start,middle,job,drafts[:middle-start] if drafts is not None else None)
-            if drafts is None: self.history.update(zip(range(start,middle),left))
+            if drafts is None: self.history.update((i,t) for i,t in zip(range(start,middle),left) if not is_deferred(t))
             return left+self._request(cues,middle,end,job,drafts[middle-start:] if drafts is not None else None)
         # A previous timeout can lower the request limit for the rest of this run.
         if self.retry.compact and end-start>self.retry.limit:
@@ -421,6 +424,12 @@ class OllamaTranslator:
                                       fallback=single_plain if end-start==1 else None)
         except Cancelled:
             raise
+        except CueContentError as exc:
+            if not self.allow_deferred or drafts is not None: raise RuntimeError(f'{label}: {exc}') from exc
+            job.check()
+            pending=self.deferred.mark(cues[start].text)
+            job.log(f'Câu {start+1} chưa dịch được; giữ lời thoại gốc để biên tập sau. {exc}')
+            return [pending]
         except RuntimeError as exc:
             raise RuntimeError(f'{label}: {exc}') from exc
     def run(self,cues,start,end,job):
@@ -432,11 +441,11 @@ class OllamaTranslator:
         flagged=[i for i in range(start,end) if issues(i,chosen[i-start])]
         # Review contiguous flagged runs in auto mode, or the whole batch in full.
         runs=[]
-        if self.review_mode=='full': runs=[(start,end)]
-        else:
-            for i in flagged:
-                if runs and runs[-1][1]==i: runs[-1]=(runs[-1][0],i+1)
-                else: runs.append((i,i+1))
+        candidates=range(start,end) if self.review_mode=='full' else flagged
+        for i in candidates:
+            if is_deferred(chosen[i-start]): continue
+            if runs and runs[-1][1]==i: runs[-1]=(runs[-1][0],i+1)
+            else: runs.append((i,i+1))
         if runs: job.log(f'Kiểm định: {len(flagged)}/{end-start} câu có cảnh báo; chế độ {self.review_mode}.')
         for a,b in runs:
             job.check()
@@ -513,7 +522,9 @@ def render(video,srt,dest,s,job,progress_base=0,progress_span=100):
     elif s.cover_bottom: job.log('MKV sao chép hình ảnh; không áp dụng dải che chữ gốc.')
     if video==dest or srt==dest: raise ValueError('Không được ghi đè video gốc hoặc file phụ đề.')
     if dest.suffix.lower()!=('.mp4' if s.mode=='hard' else '.mkv'): raise ValueError('Định dạng video xuất không hợp lệ.')
-    cues=read_srt(srt); info=probe_info(video); duration=info['duration']; dest.parent.mkdir(parents=True,exist_ok=True)
+    cues=read_srt(srt)
+    if any(is_deferred(c.text) for c in cues): raise ValueError('Còn câu [CHƯA DỊCH]. Sửa hoặc xóa câu đó trong bản biên tập trước khi xuất video.')
+    info=probe_info(video); duration=info['duration']; dest.parent.mkdir(parents=True,exist_ok=True)
     if max(c.end for c in cues)>duration+.05: raise ValueError('Phụ đề vượt quá thời lượng video.')
     with tempfile.TemporaryDirectory(prefix='avs_render_') as td:
         fd,name=tempfile.mkstemp(prefix='.'+dest.stem+'.partial-',suffix=dest.suffix,dir=dest.parent); os.close(fd); tmp=Path(name)
@@ -737,6 +748,7 @@ def _process_video(video,s,job,whisper_factory=Whisper,translator_factory=None):
             else:
                 if translator is None: translator=factory(s,glossary,job)
                 if isinstance(translator,OllamaTranslator):
+                    translator.allow_deferred=True
                     partial=cp.with_name(cp.stem+'.partial.json')
                     def translate_slice(a,b,accepted):
                         prefix=[Cue(c.start,c.end,clean_text(t)) for c,t in zip(cues[start:a],accepted)]
@@ -755,18 +767,25 @@ def _process_video(video,s,job,whisper_factory=Whisper,translator_factory=None):
         if translator is not None: translator.close()
     qc={str(i+1):pipeline.translation_issues(c.text,t.text,glossary,t.end-t.start) for i,(c,t) in enumerate(zip(cues,translations))}
     qc={i:flags for i,flags in qc.items() if flags}
-    save_json(revision/'translation_qc.json',{'review_mode':s.review_mode,'flagged':len(qc),'issues':qc})
+    deferred=[{'id':i+1,'start':c.start,'end':c.end,'zh':c.text} for i,(c,t) in enumerate(zip(cues,translations)) if is_deferred(t.text)]
+    save_json(revision/'translation_qc.json',{'review_mode':s.review_mode,'flagged':len(qc),'issues':qc,'deferred':deferred})
+    if deferred: job.log(f'Bản nháp còn {len(deferred)} câu chưa dịch; sửa trong Biên tập phụ đề trước khi xuất video.')
     if qc: job.log(f'Kiểm định: còn {len(qc)} câu cần rà soát; xem translation_qc.json trong thư mục bản dịch.')
     write_srt(vi_path,translations,wrap=True); write_ass(revision/'auto.vi.ass',translations,s,(info['width'],info['height']))
-    meta.update({'complete_subtitles':True}); save_json(root/'project.json',meta); save_json(revision/'project.json',meta)
+    meta.update({'complete_subtitles':True,'unresolved_count':len(deferred)}); save_json(root/'project.json',meta); save_json(revision/'project.json',meta)
     job.progress(80,'Phụ đề đã hoàn tất'); job.log('Phụ đề: '+str(vi_path))
     if s.mode!='srt':
         if s.review_mode!='off' and any(pipeline.hard_issues(flags) for flags in qc.values()): job.log('Cảnh báo: còn câu lẫn chữ Trung hoặc không có lời thoại Việt; nên biên tập trước khi dùng video.')
         job.check(); dest=revision/('auto.vietsub.mp4' if s.mode=='hard' else 'auto.vietsub.mkv')
         # Export atomically; generated video can be rebuilt without rerunning AI.
-        active=revision/'edited.vi.srt'; render(video,active if active.exists() else vi_path,dest,s,job,80,20)
-        meta['rendered']=str(dest); save_json(root/'project.json',meta); save_json(revision/'project.json',meta)
-    else: job.progress(100,'Hoàn tất SRT/ASS')
+        active=revision/'edited.vi.srt'; active=active if active.exists() else vi_path
+        if any(is_deferred(c.text) for c in read_srt(active)):
+            job.log('Chưa xuất video: bản phụ đề còn câu [CHƯA DỊCH]. Mở Biên tập phụ đề để sửa.')
+            job.progress(100,'Hoàn tất bản nháp; cần biên tập')
+        else:
+            render(video,active,dest,s,job,80,20)
+            meta['rendered']=str(dest); save_json(root/'project.json',meta); save_json(revision/'project.json',meta)
+    else: job.progress(100,'Hoàn tất bản nháp; cần biên tập' if deferred else 'Hoàn tất SRT/ASS')
     (root/'run.json').unlink(missing_ok=True)
     return root
 
@@ -810,6 +829,7 @@ def quality_report(cues,duration):
         flags=[]
         if not valid_cue(c) or c.end>duration+.05: flags.append('Sai thời gian/nội dung')
         if i>0 and c.start<previous_end-.001: flags.append('Chồng thời gian')
+        if is_deferred(c.text): flags.append('Chưa dịch')
         if re.search(r'[\u3400-\u9fff\uf900-\ufaff]',c.text): flags.append('Còn chữ Trung')
         if c.end-c.start<.5: flags.append('Quá ngắn')
         if c.end-c.start>8: flags.append('Quá dài')

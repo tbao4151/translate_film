@@ -1,7 +1,7 @@
 """Bounded Ollama retry and partial translation checkpoints.
 
 Transport adaptation must not change the existing recognition/revision keys or
-replace the selected translator. Only accepted translations are checkpointed.
+replace the selected translator. Unresolved cues are explicitly marked in draft checkpoints.
 """
 import re
 from urllib.error import URLError
@@ -10,13 +10,47 @@ from urllib.error import URLError
 HAN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]')
 
 
+DEFERRED_PREFIX = '[CHƯA DỊCH]'
+
+
+class CueContentError(RuntimeError):
+    """A single cue exhausted retries with invalid model content."""
+
+
+class ServiceResponseError(ValueError):
+    """Server error, not an isolated translation failure."""
+
+
+def is_deferred(text):
+    return isinstance(text, str) and text.lstrip().startswith(DEFERRED_PREFIX)
+
+
+class DeferredState:
+    """Allow isolated bad cues, but pause on three consecutive failures."""
+    def __init__(self):
+        self.consecutive = 0
+
+    def success(self):
+        self.consecutive = 0
+
+    def mark(self, source):
+        if not source.strip():
+            raise ValueError('Empty source cue')
+        self.consecutive += 1
+        if self.consecutive >= 3:
+            raise RuntimeError('Ba câu liên tiếp không dịch được; dừng để kiểm tra Ollama.')
+        return DEFERRED_PREFIX + ' ' + source
+
+
 def generation_budget(texts):
     """Positive, bounded output budget, including JSON overhead and long cues."""
     return min(2048, max(160, sum(80 + min(432, 4*len(t)) for t in texts)))
 
 
 def check_generation(raw):
-    if not isinstance(raw, dict) or raw.get('error') or raw.get('done') is False:
+    if isinstance(raw, dict) and raw.get('error'):
+        raise ServiceResponseError('Ollama server error: '+str(raw['error'])[:500])
+    if not isinstance(raw, dict) or raw.get('done') is False:
         raise ValueError('Invalid Ollama response')
     if raw.get('done_reason') == 'length':
         raise ValueError('Ollama reached num_predict; incomplete response rejected')
@@ -47,7 +81,11 @@ def is_timeout(exc):
 
 
 def retryable_content(exc):
-    return is_timeout(exc) or isinstance(exc, (ValueError, KeyError, TypeError))
+    return is_timeout(exc) or content_error(exc)
+
+
+def content_error(exc):
+    return isinstance(exc, (ValueError, KeyError, TypeError)) and not isinstance(exc, ServiceResponseError)
 
 
 class RetryPolicy:
@@ -79,7 +117,8 @@ class RetryPolicy:
             check()
             log('Chia nhỏ batch Ollama để thử lại.' + (' Giảm ngữ cảnh sau timeout.' if self.compact else ''))
             return split()
-        raise RuntimeError(f'Ollama không trả được bản dịch hợp lệ: {err}. Checkpoint đã hoàn thành được giữ; kiểm tra Ollama/model rồi tiếp tục.') from err
+        error_type = CueContentError if size == 1 and content_error(err) else RuntimeError
+        raise error_type(f'Ollama không trả được bản dịch hợp lệ: {err}. Checkpoint đã hoàn thành được giữ; kiểm tra Ollama/model rồi tiếp tục.') from err
 
 
 def validate_texts(values, maximum):
