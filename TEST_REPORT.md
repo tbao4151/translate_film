@@ -120,6 +120,34 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Bản sửa giữ nguyên điều kiện kiểm định/ID, ghi nhớ hai phản hồi nhóm không hợp lệ liên tiếp trong mỗi lượt và chuyển sang từng câu, vẫn dùng ghi chú đoạn cùng tối đa sáu câu lân cận mỗi phía theo giới hạn byte. Không tăng bộ đếm dừng khi bản sửa bị từ chối nhưng câu cũ không có lỗi nội dung cơ bản; giữ nguyên bản cũ, vẫn ghi ID vào failed để rà soát. Ba lỗi liên tiếp trên câu thực sự chưa dịch khi tắt NLLB, lỗi máy chủ/kết nối, và ba lỗi NLLB liên tiếp vẫn dừng an toàn. Không đổi VERSION, chữ ký checkpoint, timeline, auto SRT, hay giới hạn 250 câu mới.
 - Linux Python 3.13.5: py_compile context_review.py test_context_review.py đạt; `python -m unittest -v test_context_review test_repair_subtitles test_manual_subtitles`: **50/50 đạt, 0 skip, 0,354 giây** (46 test trước và 4 mới). Test 12 đề xuất gây cảnh báo bị từ chối không làm dừng; thích ứng sau hai lỗi định dạng, vẫn truyền ghi chú; dừng khi ba câu trở lên thực sự chưa dịch và không có fallback; checkpoint version 1 giả lập đã kiểm tra 332 câu, tiếp tục chính xác 333–582 dù các đề xuất mới bị từ chối, không thay bản cũ, tạm dừng sau 250 câu mới. Model giả lập. Không chạy lại toàn bộ 139 test hoặc UI Windows; không thay UI. Chưa kiểm chứng tốc độ/độ chính xác bằng Ollama thật.
 
+## Biên tập đồng bộ video và phụ đề (24/12/2026, nhánh thử)
+
+- Thêm video_review.py và video_review.html; dùng máy chủ loopback theo phiên, HTTP Range, overlay phụ đề theo currentTime, gọi ManualSession để lưu với khóa dự án. Tích hợp nút Biên tập cùng video và cập nhật bảng desktop khi kết thúc. Không tăng phiên bản phát hành.
+- Linux, Python 3.13.5, Node.js 22.16.0: `python -m py_compile video_review.py` và kiểm tra cú pháp đoạn method Tk mới: đạt. Trích script từ video_review.html rồi `node --check`: đạt.
+- `python -m unittest -v test_video_review`: 5/5 đạt, không skip; chạy lại sau sửa callback đóng trang: 5/5 đạt. Test dùng session giả lập và dữ liệu byte, kiểm tra trang/state, HTTP Range/HEAD/416, lưu dưới khóa, giữ cue khác/timestamp/video, chống draft cũ, token/Host/Origin và dừng phiên. Đây không phải kiểm thử playback hay lưu SRT thật đầu-cuối.
+- Tạo clip mẫu 8 giây MP4 H.264/AAC bằng FFmpeg với hình tổng hợp và âm sine. Phép thử Playwright/Chromium bị chặn ở bước mở localhost (`ERR_BLOCKED_BY_ADMINISTRATOR`), chưa chạy qua các thao tác phát tiếng/hình, overlay, lặp và lưu từ trình duyệt. Không có ảnh giao diện mới đã kiểm chứng.
+- Thêm bài test_video_review_dialog trong test_ui.py để kiểm tra liên kết với ManualSession, lưu SRT thật, giữ timeline và đồng bộ bảng Tk. Chưa chạy bài tích hợp này hoặc bộ test_engine/test_ui đầy đủ vì môi trường container không truy cập được GitHub để checkout repo. Cần chạy test.bat (145 test dự kiến) và thử video có tiếng bằng Chrome/Edge trên Windows trước khi merge main. Không kiểm thử AI/GPU/YouTube trong lần thay đổi này.
+
+## Kiểm thử lại bàn biên tập (24/12/2026)
+
+- Chạy lại `python -m unittest -v test_video_review` trong container Linux Python 3.13.5: 5/5 đạt, không skip (0,557 giây). Chạy lại browser_check.py bằng Chromium: vẫn bị chính sách môi trường chặn loopback (ERR_BLOCKED_BY_ADMINISTRATOR); quyền GitHub admin/push đã được xác nhận và không liên quan hạn chế này.
+- Bổ sung workflow GitHub Actions cho Ubuntu và Windows, dùng video tổng hợp và model giả lập. `test_video_review_browser.py` yêu cầu Chrome + Playwright, thử giải mã tín hiệu audio thực, tua/lặp/overlay và lưu SRT qua HTTP. Chưa có kết quả CI tại thời điểm commit. Không tuyên bố đã kiểm thử phát phim người dùng.
+
+- CI Ubuntu, Python 3.12.16, lần chạy [51541077949](https://github.com/tbao4151/translate_film/actions/runs/51541077949): toàn bộ 145/145 bài offline đạt, 11,955 giây, không skip. Smoke test Chrome mở được localhost nhưng lỗi tại Playwright wait_for_function do cơ chế eval bị CSP từ chối. Thay wait_for_function bằng polling từ Python qua page.evaluate; không thay CSP hoặc logic ứng dụng. Chưa xác nhận playback cho đến khi chạy lại.
+
+- CI Windows lần chạy [51541077173](https://github.com/tbao4151/translate_film/actions/runs/51541077173): 143/145 bài đạt, 2 bài thất bại (20,189 giây), không skip. Hai lỗi tại test_chunk_checkpoint_cancel_resume và test_project_listing do cùng đường dẫn được biểu diễn dạng 8.3 (RUNNER~1) và dạng đầy đủ (runneradmin). Sửa hai assertion dùng Path.samefile để xác minh chính xác cùng đối tượng trên hệ thống tệp, không thay đổi engine, cơ chế checkpoint hoặc đường dẫn lưu dự án. Các bài mới của bàn biên tập đều đạt. Smoke test Chrome Windows chưa chạy do bộ offline thất bại; sẽ chạy lại trong CI.
+
+### Kết quả cuối (commit 1e7672f)
+
+[GitHub Actions run 51541436848](https://github.com/tbao4151/translate_film/actions/runs/51541436848) kết thúc thành công trên cả hai hệ điều hành, Python 3.12.16.
+
+| Môi trường | Offline suite | Chrome smoke test |
+|---|---:|---:|
+| Ubuntu | 145/145, 11,260 giây, không skip | 1/1 |
+| Windows | 145/145, 21,736 giây, không skip | 1/1 |
+
+Chrome thật trên CI phát clip tổng hợp MP4 H.264/AAC, tua đúng câu, giải mã tín hiệu audio không im lặng bằng Web Audio API, overlay theo văn bản sửa trực tiếp, dừng/lặp đoạn, che chữ, lưu và chuyển câu, kết thúc phiên; không phát sinh page error. SRT thật lưu đúng nội dung/timestamp, có backup, bản auto và SHA-256 video gốc giữ nguyên. Các kiểm thử AI trong offline suite dùng mock; không chạy lại model, GPU, check_audio_decode.py (probe Faster Whisper) hoặc YouTube. Không có dữ liệu phim thật của người dùng để xác nhận chất lượng dịch, timing hay codec cụ thể. Bản cập nhật báo cáo này chỉ thay tài liệu, không thay mã đã được CI xác minh.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

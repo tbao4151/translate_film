@@ -145,7 +145,7 @@ class Integration(unittest.TestCase):
         s=engine.Settings(str(self.out),chunk_minutes=1,mode='srt')
         with self.assertRaises(engine.Cancelled): engine.process_video(video,s,engine.Job(lambda _:None,stop=stop),FakeWhisper,FakeTranslator)
         root=engine.project_path(self.out,video); self.assertTrue((root/'run.json').exists()); self.assertEqual(len(list(root.glob('.cache/asr_*/*.json'))),1)
-        stop.clear(); result=engine.process_video(video,s,self.job,FakeWhisper,FakeTranslator); self.assertEqual(root,result); self.assertEqual(len(calls),3); self.assertEqual(FakeTranslator.calls,1)
+        stop.clear(); result=engine.process_video(video,s,self.job,FakeWhisper,FakeTranslator); self.assertTrue(root.samefile(result)); self.assertEqual(len(calls),3); self.assertEqual(FakeTranslator.calls,1)
         cues=engine.read_srt(self.meta(root)['vi']); self.assertEqual(len(cues),3); self.assertAlmostEqual(cues[-1].start,61)
         engine.process_video(video,s,self.job,FakeWhisper,FakeTranslator); self.assertEqual(len(calls),3); self.assertEqual(FakeTranslator.calls,1); self.assertFalse((root/'run.json').exists())
     def test_translation_retry_and_revision_isolation(self):
@@ -244,6 +244,6 @@ class Integration(unittest.TestCase):
         engine.write_srt(src,[engine.Cue(0,50,'Chào')]);
         with self.assertRaises(ValueError): engine.render(video,src,self.d/'x.mp4',s,self.job)
     def test_project_listing(self):
-        self.assertEqual(engine.list_projects(self.out),[]); video=self.make_video(audio=False); src=self.source_srt([engine.Cue(0,2,'你好')]); root=engine.process_video(video,engine.Settings(str(self.out),source_srt=str(src)),self.job,translator_factory=FakeTranslator); rows=engine.list_projects(self.out); self.assertEqual(rows[0][0],root/'project.json'); self.assertFalse(rows[0][2])
+        self.assertEqual(engine.list_projects(self.out),[]); video=self.make_video(audio=False); src=self.source_srt([engine.Cue(0,2,'你好')]); root=engine.process_video(video,engine.Settings(str(self.out),source_srt=str(src)),self.job,translator_factory=FakeTranslator); rows=engine.list_projects(self.out); self.assertTrue(rows[0][0].samefile(root/'project.json')); self.assertFalse(rows[0][2])
 
 if __name__=='__main__': unittest.main(verbosity=2)

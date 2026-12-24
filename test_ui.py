@@ -183,6 +183,45 @@ class UI(unittest.TestCase):
         finally:
             if prior is None: edited.unlink(missing_ok=True)
             else: edited.write_bytes(prior)
+    def test_video_review_dialog(self):
+        import json
+        import tkinter as tk
+        from urllib.parse import urlsplit
+        from urllib.request import Request, urlopen
+        a=self.app; a.load_project(self.root/'project.json'); a.update()
+        revision=a.project[0]; edited=revision/'edited.vi.srt'
+        prior=edited.read_bytes() if edited.exists() else None
+        auto=Path(a.project[2]['vi']); original=auto.read_bytes()
+        before=list(a.cues)
+        try:
+            with patch('app.webbrowser.open',return_value=True) as opener:
+                a.video_review_button.invoke(); a.update()
+                d=next(w for w in a.winfo_children() if isinstance(w,tk.Toplevel))
+                self.assertEqual(d.title(),'Biên tập cùng video')
+                url=opener.call_args.args[0]
+                origin=urlsplit(url).scheme+'://'+urlsplit(url).netloc
+                with urlopen(url+'state',timeout=3) as response:
+                    state=json.load(response)
+                self.assertEqual(len(state['cues']),len(before))
+                def post(route,payload):
+                    req=Request(url+route,data=json.dumps(payload).encode(),headers={'Origin':origin,'Content-Type':'application/json'})
+                    with urlopen(req,timeout=3) as response: return json.load(response)
+                result=post('save',{'index':0,'text':'Bản sửa cùng video','expected':before[0].text})
+                self.assertEqual(result['text'],'Bản sửa cùng video')
+                self.assertTrue(post('finish',{})['ok'])
+                deadline=time.monotonic()+4
+                while d.winfo_exists() and time.monotonic()<deadline:
+                    a.update(); time.sleep(.02)
+                self.assertFalse(d.winfo_exists())
+                self.assertEqual(a.cues[0].text,'Bản sửa cùng video')
+                self.assertEqual(a.cues[1:],before[1:])
+                self.assertEqual([(c.start,c.end) for c in a.cues],[(c.start,c.end) for c in before])
+                self.assertEqual(engine.read_srt(edited)[0].text,'Bản sửa cùng video')
+                self.assertEqual(auto.read_bytes(),original)
+        finally:
+            if prior is None: edited.unlink(missing_ok=True)
+            else: edited.write_bytes(prior)
+
     def test_preflight_error_message(self):
         a=self.app; a.source.set('https://www.youtube.com/watch?v=XeRUKsAiDS4'); a.v['allow_youtube'].set(False)
         with patch('app.messagebox.showerror') as msg: a.start_job(); self.assertTrue(msg.called); self.assertIsNone(a.worker)

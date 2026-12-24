@@ -11,6 +11,7 @@ import urllib.error
 import repair_subtitles as repair
 import context_review
 import manual_subtitles
+import video_review, webbrowser
 
 HERE=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('VIETSUB_DATA',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'VietsubStudio')))
@@ -163,7 +164,7 @@ class App(tk.Tk):
         self.tree=ttk.Treeview(left,columns=('no','time','vi','qc'),show='headings',selectmode='extended');
         for k,label,w in [('no','#',42),('time','Bắt đầu',126),('vi','Tiếng Việt',225),('qc','Kiểm tra',100)]: self.tree.heading(k,text=label); self.tree.column(k,width=w,minwidth=35,stretch=k=='vi')
         hs=ttk.Scrollbar(left,orient='horizontal',command=self.tree.xview); hs.pack(side='bottom',fill='x'); sb=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set,xscrollcommand=hs.set); sb.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('warn',foreground=WARN); self.tree.bind('<<TreeviewSelect>>',self.select_cue); self.tree.bind('<Double-1>',self.manual_dialog)
-        self.label(right,'Khung hình xem trước','Subheading.TLabel').pack(anchor='w'); pv=tk.Frame(right,bg='#080c12',height=168); pv.pack(fill='x',pady=(6,8)); pv.pack_propagate(False); self.preview_box=tk.Label(pv,bg='#080c12',fg=MUTED,text='Chọn một câu phụ đề',font=(FONT,10),height=8,anchor='center'); self.preview_box.pack(fill='both',expand=True); self.button(right,'Xem khung hình',self.preview_cue).pack(fill='x',pady=(0,4)); self.button(right,'Dịch thử 12 câu (Ollama)',self.sample_context).pack(fill='x',pady=(0,8))
+        self.label(right,'Khung hình xem trước','Subheading.TLabel').pack(anchor='w'); pv=tk.Frame(right,bg='#080c12',height=168); pv.pack(fill='x',pady=(6,8)); pv.pack_propagate(False); self.preview_box=tk.Label(pv,bg='#080c12',fg=MUTED,text='Chọn một câu phụ đề',font=(FONT,10),height=8,anchor='center'); self.preview_box.pack(fill='both',expand=True); self.button(right,'Xem khung hình',self.preview_cue).pack(fill='x',pady=(0,4)); self.video_review_button=self.button(right,'Biên tập cùng video',self.video_review_dialog,True); self.video_review_button.pack(fill='x',pady=(0,4)); self.busy_buttons.append(self.video_review_button); self.button(right,'Dịch thử 12 câu (Ollama)',self.sample_context).pack(fill='x',pady=(0,8))
         t=ttk.Frame(right,style='Card.TFrame'); t.pack(fill='x'); t.columnconfigure(1,weight=1); t.columnconfigure(3,weight=1); self.label(t,'Từ','Card.TLabel').grid(row=0,column=0,padx=(0,5)); ttk.Entry(t,textvariable=self.from_time,width=12).grid(row=0,column=1,sticky='ew'); self.label(t,'Đến','Card.TLabel').grid(row=0,column=2,padx=5); ttk.Entry(t,textvariable=self.to_time,width=12).grid(row=0,column=3,sticky='ew'); self.label(right,'Lời thoại tiếng Trung','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.orig=self.text_box(right,2); self.orig.pack(fill='x'); self.orig.configure(state='disabled'); self.label(right,'Bản dịch tiếng Việt','CardMuted.TLabel').pack(anchor='w',pady=(8,3)); self.edit=self.text_box(right,3); self.edit.pack(fill='x'); self.edit.bind('<Control-Return>',lambda _:self.apply_cue()); r=ttk.Frame(right,style='Card.TFrame'); r.pack(fill='x',pady=(8,0)); self.button(r,'Áp dụng',self.apply_cue,True,width=9).pack(side='left'); self.button(r,'Câu tiếp',lambda:self.move(1),width=8).pack(side='left',padx=5); self.button(r,'Xóa',self.delete_cue,width=5).pack(side='right')
         r=ttk.Frame(p); r.pack(fill='x',side='bottom',before=pan,pady=(8,0)); ttk.Label(r,textvariable=self.qc_label,style='Muted.TLabel').pack(side='left',fill='x',expand=True); self.button(r,'Lưu SRT',self.save_edits,width=9).pack(side='right'); self.render_button=self.button(r,'Xuất video',self.export_dialog,True,width=11); self.render_button.pack(side='right',padx=6); self.busy_buttons.append(self.render_button); self.button(r,'Thêm câu',self.add_cue,width=9).pack(side='right'); self.manual_button=self.button(r,'Sửa thủ công',self.manual_dialog); self.manual_button.pack(side='right',padx=6); self.busy_buttons.append(self.manual_button); self.bind('<Control-s>',lambda _:self.save_edits() if self.active_page=='editor' else None)
     def build_settings(self,p):
@@ -445,6 +446,65 @@ class App(tk.Tk):
                 except Exception as e: self.events.put(('preview_error',(gen,str(e))))
             threading.Thread(target=run,daemon=True).start()
         except Exception as e: messagebox.showerror('Xem trước',str(e),parent=self)
+    def video_review_dialog(self):
+        if self.worker or not self.project or not self.cues or not self.active_srt:
+            return
+        if not self.ensure_saved(): return
+        root,video,meta=self.project
+        lock_root=root.parent.parent if root.parent.name=='revisions' else root
+        source=Path(meta['zh']) if meta.get('zh') else None
+        if source is not None and not source.is_file(): source=None
+        try:
+            with engine.project_lock(lock_root):
+                session=manual_subtitles.ManualSession(source,self.active_srt,self.zh,self.cues,
+                    read_srt=engine.read_srt,write_srt=lambda p,c:engine.write_srt(p,c,wrap=True),write_backup=engine.atomic_text)
+            review=video_review.VideoReview(video,session,lambda:engine.project_lock(lock_root),
+                selected=self.selected if self.selected is not None and 0<=self.selected<len(session.cues) else 0,
+                cover=int(self.v['cover_bottom'].get()) or 16)
+        except Exception as exc:
+            messagebox.showerror('Biên tập cùng video',str(exc),parent=self); return
+        d=tk.Toplevel(self); d.title('Biên tập cùng video'); d.geometry('590x270'); d.minsize(480,240); d.configure(bg=BG); d.transient(self); d.grab_set()
+        f=ttk.Frame(d,padding=16); f.pack(fill='both',expand=True)
+        self.label(f,'Đang mở bàn biên tập video','Heading.TLabel').pack(anchor='w')
+        self.label(f,'Bàn biên tập chạy trên trình duyệt của máy này. Giữ cửa sổ Vietsub Studio mở; bấm Kết thúc biên tập trong trình duyệt để quay về.', 'Muted.TLabel',wraplength=540).pack(anchor='w',pady=(10,8))
+        self.label(f,'Phim và phụ đề không được tải lên mạng. Không cần dịch lại hoặc render lại phim.', 'Muted.TLabel',wraplength=540).pack(anchor='w',pady=(0,10))
+        status=tk.StringVar(value='Đã mở phiên cục bộ.'); ttk.Label(f,textvariable=status,style='Muted.TLabel',wraplength=540).pack(anchor='w')
+        row=ttk.Frame(f); row.pack(side='bottom',fill='x',pady=8)
+        pending=[None]
+        def open_tab():
+            try:
+                if not webbrowser.open(review.url,new=2):
+                    status.set('Không tự mở được trình duyệt. Sao chép địa chỉ và mở thủ công.')
+            except (OSError,webbrowser.Error):
+                status.set('Không tự mở được trình duyệt. Sao chép địa chỉ và mở thủ công.')
+        def copy_url():
+            d.clipboard_clear(); d.clipboard_append(review.url); status.set('Đã sao chép địa chỉ phiên cục bộ.')
+        def cleanup(event=None):
+            if event is not None and event.widget is not d: return
+            if pending[0] is not None:
+                try: d.after_cancel(pending[0])
+                except tk.TclError: pass
+                pending[0]=None
+            review.close()
+        def close(force=False):
+            if not force and not messagebox.askyesno('Đóng phiên biên tập','Các câu chưa bấm Lưu trong trình duyệt sẽ không được lưu. Đóng phiên?',parent=d): return
+            cleanup(); d.destroy()
+            if session.saved:
+                self.active_srt=session.dest; self.cues=list(session.cues); self.dirty=False; self.selected=None
+                self.project_label.set(f'{video.name}  |  {engine.timestamp(meta["duration"])}  |  {session.dest.name}')
+                self.refresh_rows(select=review.selected)
+                self.status.set(f'Đã lưu {session.saved} lượt sửa cùng video vào edited.vi.srt.')
+                self.log_line(f'Biên tập cùng video: {session.saved} lượt sửa; sao lưu {session.backup}')
+        def poll():
+            pending[0]=None
+            if review.finished.is_set(): close(True)
+            else: pending[0]=d.after(150,poll)
+        self.button(row,'Mở lại trình duyệt',open_tab,True).pack(side='left')
+        self.button(row,'Sao chép địa chỉ',copy_url).pack(side='left',padx=6)
+        self.button(row,'Đóng phiên',close).pack(side='right')
+        d.bind('<Destroy>',cleanup,add='+'); d.protocol('WM_DELETE_WINDOW',close)
+        pending[0]=d.after(150,poll); open_tab()
+
     def manual_dialog(self,event=None):
         if self.worker or not self.project or not self.cues or not self.active_srt:
             return
