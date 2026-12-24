@@ -102,3 +102,36 @@ class ManualTests(unittest.TestCase):
         self.assertEqual(s.chinese(0),''); s.save(0,'Chào'); self.assertEqual(read(self.dest)[0].text,'Chào')
         for i in (-1,4,True):
             with self.assertRaises(ValueError): s.save(i,'x')
+
+    def test_timeline_changes_preserve_source_and_realign(self):
+        s=self.session()
+        original_source=self.zh.read_bytes()
+        self.assertEqual(s.edit_timeline('split',{'index':0,'at':400,'left':'Xin','right':'chào'},4),1)
+        self.assertEqual(s.chinese(0),'')
+        self.assertEqual(s.chinese(1),'')
+        self.assertEqual(s.chinese(2),'少爷')
+        self.assertEqual(s.edit_timeline('insert',{'start':800,'end':950,'text':'Thêm'},4),2)
+        self.assertEqual(s.edit_timeline('retime',{'index':2,'start':850,'end':1000,'text':'Thêm sửa'},4),2)
+        self.assertEqual(read(self.dest),s.cues)
+        self.assertEqual(self.zh.read_bytes(),original_source)
+        self.assertEqual(self.vi.read_bytes(),self.original)
+        self.assertEqual(s.backup.read_bytes(),self.original)
+        self.assertEqual(s.saved,3)
+
+    def test_timeline_external_change_and_write_failure(self):
+        s=self.session()
+        s.edit_timeline('split',{'index':0,'at':400,'left':'Xin','right':'chào'},4)
+        before=list(s.cues)
+        self.dest.write_text('external',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'Bản biên tập đã thay đổi'):
+            s.edit_timeline('insert',{'start':800,'end':950,'text':'Thêm'},4)
+        self.assertEqual(s.cues,before)
+        self.assertEqual(s.saved,1)
+        self.dest.unlink()
+        def fail(*args): raise OSError('disk full')
+        s=self.session(write_srt=fail)
+        with self.assertRaises(OSError):
+            s.edit_timeline('split',{'index':0,'at':400,'left':'Xin','right':'chào'},4)
+        self.assertEqual(s.cues,self.current)
+        self.assertEqual(s.saved,0)
+        self.assertFalse(self.dest.exists())

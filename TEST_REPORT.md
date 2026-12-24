@@ -216,3 +216,14 @@ Ran 4 tests in 2.493s
 
 OK
 ```
+
+## Cỡ chữ và chỉnh timeline cùng video (24/12/2026)
+
+- Thêm cỡ chữ 18–64 theo chuẩn ASS PlayResY=720, điều chỉnh preview và áp dụng khi xuất; thêm mốc bắt đầu/kết thúc, tách và chèn cue với kiểm tra biên và overlap. Bảo toàn nguồn/auto/backup, tái tính ánh xạ chính xác, từ chối ghi bằng revision cũ. Không thay đổi pipeline nhận diện/dịch.
+- Thêm 4 bài offline (2 ManualSession, 2 HTTP), mở rộng kiểm thử Tk và Chrome trên video tổng hợp. Tổng dự kiến 149 bài offline + 1 Chrome trên mỗi hệ điều hành. Chờ CI thực tế. Không kiểm thử lại model AI, GPU, codec khác hoặc phim người dùng.
+
+- Cải thiện chọn câu tại playhead không tua lại; tách tự chọn cue đang phát khi ô sửa đang ở câu khác, giữ xác nhận bản nháp. Mở rộng Chrome test cho trường hợp lệch câu đang phát/câu đang chọn.
+
+- CI lần đầu [51556382160](https://github.com/tbao4151/translate_film/actions/runs/51556382160), Ubuntu: 149/149 offline, 11,558 giây, không skip. Chrome thao tác thêm/tách/sửa mốc và cỡ chữ xong nhưng phát sinh pageerror khi kết thúc: ResizeObserver đọc control đã bị tháo. Thêm kiểm tra closed và disconnect observer trước khi thay DOM, dọn segment. Chờ kết quả CI của commit sửa.
+
+- CI sau sửa, commit `63768b4`, [51556629028](https://github.com/tbao4151/translate_film/actions/runs/51556629028): thành công toàn bộ. Linux: 149/149 offline (9,303 giây), 1/1 Chrome (6,752 giây). Windows: 149/149 offline (21,746 giây), 1/1 Chrome (13,090 giây). Không có test bị bỏ qua trong các bộ chạy trên từng hệ điều hành. Kiểm thử video/audio thật với clip tổng hợp, không dùng phim người dùng; không chạy lại model AI/GPU hoặc benchmark tốc độ.
