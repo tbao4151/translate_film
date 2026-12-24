@@ -120,6 +120,14 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Bản sửa giữ nguyên điều kiện kiểm định/ID, ghi nhớ hai phản hồi nhóm không hợp lệ liên tiếp trong mỗi lượt và chuyển sang từng câu, vẫn dùng ghi chú đoạn cùng tối đa sáu câu lân cận mỗi phía theo giới hạn byte. Không tăng bộ đếm dừng khi bản sửa bị từ chối nhưng câu cũ không có lỗi nội dung cơ bản; giữ nguyên bản cũ, vẫn ghi ID vào failed để rà soát. Ba lỗi liên tiếp trên câu thực sự chưa dịch khi tắt NLLB, lỗi máy chủ/kết nối, và ba lỗi NLLB liên tiếp vẫn dừng an toàn. Không đổi VERSION, chữ ký checkpoint, timeline, auto SRT, hay giới hạn 250 câu mới.
 - Linux Python 3.13.5: py_compile context_review.py test_context_review.py đạt; `python -m unittest -v test_context_review test_repair_subtitles test_manual_subtitles`: **50/50 đạt, 0 skip, 0,354 giây** (46 test trước và 4 mới). Test 12 đề xuất gây cảnh báo bị từ chối không làm dừng; thích ứng sau hai lỗi định dạng, vẫn truyền ghi chú; dừng khi ba câu trở lên thực sự chưa dịch và không có fallback; checkpoint version 1 giả lập đã kiểm tra 332 câu, tiếp tục chính xác 333–582 dù các đề xuất mới bị từ chối, không thay bản cũ, tạm dừng sau 250 câu mới. Model giả lập. Không chạy lại toàn bộ 139 test hoặc UI Windows; không thay UI. Chưa kiểm chứng tốc độ/độ chính xác bằng Ollama thật.
 
+## Biên tập đồng bộ video và phụ đề (24/12/2026, nhánh thử)
+
+- Thêm video_review.py và video_review.html; dùng máy chủ loopback theo phiên, HTTP Range, overlay phụ đề theo currentTime, gọi ManualSession để lưu với khóa dự án. Tích hợp nút Biên tập cùng video và cập nhật bảng desktop khi kết thúc. Không tăng phiên bản phát hành.
+- Linux, Python 3.13.5, Node.js 22.16.0: `python -m py_compile video_review.py` và kiểm tra cú pháp đoạn method Tk mới: đạt. Trích script từ video_review.html rồi `node --check`: đạt.
+- `python -m unittest -v test_video_review`: 5/5 đạt, không skip; chạy lại sau sửa callback đóng trang: 5/5 đạt. Test dùng session giả lập và dữ liệu byte, kiểm tra trang/state, HTTP Range/HEAD/416, lưu dưới khóa, giữ cue khác/timestamp/video, chống draft cũ, token/Host/Origin và dừng phiên. Đây không phải kiểm thử playback hay lưu SRT thật đầu-cuối.
+- Tạo clip mẫu 8 giây MP4 H.264/AAC bằng FFmpeg với hình tổng hợp và âm sine. Phép thử Playwright/Chromium bị chặn ở bước mở localhost (`ERR_BLOCKED_BY_ADMINISTRATOR`), chưa chạy qua các thao tác phát tiếng/hình, overlay, lặp và lưu từ trình duyệt. Không có ảnh giao diện mới đã kiểm chứng.
+- Thêm bài test_video_review_dialog trong test_ui.py để kiểm tra liên kết với ManualSession, lưu SRT thật, giữ timeline và đồng bộ bảng Tk. Chưa chạy bài tích hợp này hoặc bộ test_engine/test_ui đầy đủ vì môi trường container không truy cập được GitHub để checkout repo. Cần chạy test.bat (145 test dự kiến) và thử video có tiếng bằng Chrome/Edge trên Windows trước khi merge main. Không kiểm thử AI/GPU/YouTube trong lần thay đổi này.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |
