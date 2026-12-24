@@ -1,6 +1,6 @@
 # Vietsub Studio 2.1.0 RC1 — Hybrid OCR & Whisper
 
-Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Bản tích hợp trước đạt 62/62 kiểm thử tự động trên Linux và Windows; bản sửa timeout có 10/10 kiểm thử riêng trên Linux, chờ chạy toàn bộ trên Windows. Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Người dùng xác nhận probe OCR CUDA và 62/62 test trên Windows; phim dài đã đến bước dịch nhưng Ollama timeout. Xem TEST_REPORT.md.
+Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Bản tích hợp trước đạt 62/62 kiểm thử tự động trên Linux và Windows; bản sửa chống treo mới có 16/16 kiểm thử helper trên Linux, chờ kiểm thử toàn bộ trên Windows. Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Người dùng xác nhận probe OCR CUDA và 62/62 test trên Windows; phim dài đã đến bước dịch nhưng Ollama timeout. Xem TEST_REPORT.md.
 
 ## Tải mã nguồn
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 73 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 81 bài kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -81,7 +81,7 @@ Model 7B có dung lượng tải khoảng 4,7 GB. Nếu phần cứng hạn ch�
 
 Nếu nhật ký báo Ollama timed out, không xóa cache hoặc đổi preset. Đóng Vietsub Studio, cập nhật mã nguồn, chạy `ollama ps` và nếu không còn phiên xử lý nào cần giữ, `ollama stop qwen2.5:7b` để giải phóng model đang chạy. Mở lại app, chọn Thư viện dự án → phim đang dở → Tiếp tục xử lý → Bắt đầu. Giữ nguyên nguồn, model, thiết bị, gộp câu, kiểm định và từ điển để dùng đúng cache.
 
-Bản sửa giữ checkpoint hoàn chỉnh 16 cue của Ollama và mọi khóa cache cũ; gửi yêu cầu tối đa 4 cue trong pipeline, tự giảm xuống 2/1 khi timeout; giảm ngữ cảnh từ 12 xuống 6 cue mỗi phía và num_ctx 8192 xuống 4096 khi timeout. Với một cue trong chế độ thu gọn, thời gian chờ là 600 giây. Prefix đã hoàn thành của batch được lưu bằng file .partial.json trong thư mục translation cache; chỉ xóa sau khi checkpoint đầy đủ được ghi. Không tự chuyển sang NLLB, không tự bịa bản dịch. Nếu vẫn lỗi, xem `ollama ps`, RAM/VRAM và log; có thể chọn model nhỏ hơn (tạo revision dịch mới nhưng giữ cache nhận diện nếu các thiết lập nguồn không đổi). Không có cam kết tốc độ model thật.
+Bản sửa giữ checkpoint hoàn chỉnh 16 cue của Ollama và mọi khóa cache cũ; gửi yêu cầu tối đa 4 cue trong pipeline, tự giảm xuống 2/1 khi timeout; giảm ngữ cảnh từ 12 xuống 6 cue mỗi phía và num_ctx 8192 xuống 4096 khi timeout. Mỗi yêu cầu hiện có giới hạn sinh token theo độ dài nguồn (160–2048 token với JSON), timeout I/O 180 giây cho batch và 120 giây cho một cue. Nếu một cue lỗi timeout/JSON, thử lại một lần với cùng model, prompt ngắn, không ép JSON, tối đa 512 token. Phản hồi bị cắt bởi giới hạn token, rỗng hoặc fallback còn chữ Hán bị từ chối. Không bảo đảm hết treo do server/driver. Nếu cả hai lần đều thất bại, nhật ký báo số câu và giữ checkpoint; không tự điền lời giả. Prefix đã hoàn thành của batch được lưu bằng file .partial.json trong thư mục translation cache; chỉ xóa sau khi checkpoint đầy đủ được ghi. Không tự chuyển sang NLLB, không tự bịa bản dịch. Nếu vẫn lỗi, xem `ollama ps`, RAM/VRAM và `%LOCALAPPDATA%/Ollama/server.log`; xem câu lỗi trong `revisions/<id>/auto.zh.srt`; có thể chọn model nhỏ hơn (tạo revision dịch mới nhưng giữ cache nhận diện nếu các thiết lập nguồn không đổi). Không có cam kết tốc độ model thật.
 
 ### Pipeline OCR + Whisper (2.1 RC1)
 
@@ -228,6 +228,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — pipeline tích hợp | OCR toàn phim, hybrid Whisper, smart/AI grouping, kiểm định/sửa, UI OCR, GPU OCR riêng và NVENC auto. | 62/62 test Linux đạt; 36 → 17 đoạn trên SRT người dùng; chờ test model thật Windows/GPU. |
 
 | 2.1.0 RC1 — sửa timeout Ollama | Chia yêu cầu 4/2/1, giảm ngữ cảnh khi timeout, tăng thời gian chờ câu đơn, checkpoint nhỏ giữ tương thích cache cũ. | 10/10 test helper đạt; chờ chạy 73 test và khôi phục phim thật trên Windows. |
+
+| 2.1.0 RC1 — giới hạn sinh token | Giới hạn num_predict, timeout ngắn hơn, thử lại một câu không ép JSON, báo số câu lỗi; giữ khóa cache và checkpoint cũ. | 16/16 test helper và 2/2 test đoạn mã request đạt trên Linux; cần chạy 81 test toàn bộ trên Windows. |
 
 ## 9. Quy định cập nhật tài liệu
 

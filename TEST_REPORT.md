@@ -68,6 +68,13 @@ Kiểm thử trên Linux, Python 3.13.5, FFmpeg 7.1.5, Xvfb:
 - Linux Python 3.13.5: `python -m py_compile ollama_recovery.py test_ollama_recovery.py` đạt; `python -m unittest -v test_ollama_recovery`: **10/10 đạt, 0 skip (0,014 giây)**. Dùng timeout và phản hồi giả lập, kiểm tra tự giảm kích thước, lỗi kết nối khác timeout, không retry hủy, checkpoint prefix, tiếp tục không dịch lại prefix, từ chối kết quả rỗng.
 - Thêm một bài integration test vào test_engine kiểm tra chia timeout, context nhỏ và resume prefix từ dự án; chưa chạy test đó hoặc toàn bộ bộ test sau tích hợp trong môi trường hiện tại vì không thể clone mã nguồn mới nhất (DNS GitHub bị chặn). Tổng bộ test dự kiến 73. Chưa chạy Ollama thật sau sửa; không bảo đảm hết timeout. Người dùng cần đóng ứng dụng, cập nhật, chạy test.bat, rồi tiếp tục đúng dự án và giữ cấu hình.
 
+## Chống treo một câu Ollama (24/12/2026)
+
+- Nhật ký phim thật: 968 câu đã checkpoint; các câu trước mất khoảng 4 giây, 12,1 token/s; câu tiếp theo timeout sau 600 giây và lại chờ ở lần thử thứ hai. Không đủ log server để khẳng định nguyên nhân; code cũ không đặt num_predict, nên sinh không giới hạn là một khả năng.
+- Đặt giới hạn sinh token 160–2048 tùy độ dài nguồn, timeout I/O 120/180 giây, chặn phản hồi bị cắt hoặc chưa hoàn thành; khi câu đơn lỗi timeout hoặc dữ liệu, thử một lần với cùng model, prompt gọn không ép JSON, context 4096, giới hạn 512 token, kiểm tra đầu ra. Không đổi VERSION, OLLAMA_CONTEXT_VERSION, recognition_id, translation_id hoặc cơ chế lưu checkpoint. Không tự chuyển model hoặc tự điền phụ đề giả.
+- Linux Python 3.13.5: `python -m py_compile ollama_recovery.py test_ollama_recovery.py` đạt; `python -m unittest -v test_ollama_recovery`: **16/16 đạt, 0 skip, 0,006 giây**. Thử giới hạn token, timeout, dữ liệu sai, fallback, hủy, checkpoint; dùng phản hồi giả lập.
+- Thêm hai test vào test_engine để xác minh payload giới hạn và fallback, từ chối kết quả bị cắt. Đã chạy lại hai tình huống trên đoạn mã ollama_response và OllamaTranslator._request trích nguyên văn từ bản staged, với các phụ thuộc xung quanh và HTTP giả lập: 2/2 đạt. Đối chiếu độ dài 8271 ký tự và fingerprint của đoạn mã với bản staged trùng khớp. Chạy cả helper và test trích đoạn: 18/18 đạt, 0 skip, 0,011 giây. Chưa chạy toàn bộ suite (81 bài) với mã nguồn hiện hành trên Linux/Windows vì môi trường không clone được repo qua DNS; chưa thử model Ollama thật với câu 969. Người dùng cần chạy test.bat, tiếp tục đúng dự án. Nếu vẫn kẹt, cần kiểm tra văn bản nguồn và server.log.
+
 ## Kết quả kiểm thử gốc trên Linux
 
 | Nhóm | Số bài | Kết quả |

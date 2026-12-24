@@ -71,6 +71,40 @@ class Core(unittest.TestCase):
         with patch('engine.urllib.request.urlopen',side_effect=open_): result=t.run(cues,1,3,engine.Job(lambda _:None))
         self.assertEqual(result,['Xin chào','Xin chào']); self.assertEqual(len(requests),4); self.assertEqual(requests[0]['style'],'modern'); self.assertEqual(requests[0]['previous_context'],['你好']); self.assertEqual(requests[0]['next_context'],['你好'])
         self.assertEqual(requests[-1]['previous_translations'],[{'id':1,'zh':'你好','vi':'Xin chào'}])
+    def test_ollama_single_timeout_uses_bounded_plain_retry(self):
+        import io
+        cues=[engine.Cue(i,i+1,'你好') for i in range(4)]
+        requests=[]
+        def fake(req,timeout):
+            payload=json.loads(req.data); requests.append((payload,timeout))
+            if len(requests)==1: raise TimeoutError('timed out')
+            return io.BytesIO(json.dumps({'done':True,'done_reason':'stop','message':{'content':'Xin chào!'}}).encode())
+        t=engine.OllamaTranslator(engine.Settings('out',translator='ollama'),{'names':{},'replace_vi':{}},engine.Job(lambda _:None))
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            self.assertEqual(t.run(cues,1,2,engine.Job(lambda _:None)),['Xin chào!'])
+        self.assertEqual(len(requests),2)
+        first,second=[p for p,_ in requests]
+        self.assertIn('format',first); self.assertNotIn('format',second)
+        self.assertEqual(first['model'],second['model'])
+        self.assertTrue(0<first['options']['num_predict']<=2048)
+        self.assertTrue(0<second['options']['num_predict']<=512)
+        self.assertEqual(second['options']['num_ctx'],4096)
+        self.assertEqual(json.loads(second['messages'][1]['content'])['line'],'你好')
+        self.assertEqual([t for _,t in requests],[120,120])
+    def test_ollama_truncated_response_not_checkpointed(self):
+        import io
+        cues=[engine.Cue(0,1,'你好')]
+        def fake(req,timeout):
+            payload=json.loads(req.data)
+            if 'format' in payload:
+                raw={'done':True,'done_reason':'length','message':{'content':json.dumps({'translations':[{'id':0,'vi':'Xin'}]})}}
+            else:
+                raw={'done':True,'done_reason':'stop','message':{'content':'你好'}}
+            return io.BytesIO(json.dumps(raw).encode())
+        t=engine.OllamaTranslator(engine.Settings('out',translator='ollama'),{'names':{},'replace_vi':{}},engine.Job(lambda _:None))
+        with patch('engine.urllib.request.urlopen',side_effect=fake) as f:
+            with self.assertRaisesRegex(RuntimeError,'Dịch câu 1'): t.run(cues,0,1,engine.Job(lambda _:None))
+            self.assertEqual(f.call_count,2)
     def test_ollama_history_and_context(self):
         import io
         cues=[engine.Cue(i,i+1,f'句子{i}') for i in range(30)]; requests=[]
