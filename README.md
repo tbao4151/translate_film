@@ -1,6 +1,6 @@
 # Vietsub Studio 2.1.0 RC1 — Hybrid OCR & Whisper
 
-Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Bản tích hợp trước đạt 62/62 kiểm thử tự động trên Linux và Windows; bản sửa chống treo mới có 16/16 kiểm thử helper trên Linux, chờ kiểm thử toàn bộ trên Windows. Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Người dùng xác nhận probe OCR CUDA và 62/62 test trên Windows; phim dài đã đến bước dịch nhưng Ollama timeout. Xem TEST_REPORT.md.
+Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Bản ổn định trước thay đổi này đạt 152/152 kiểm thử ngoại tuyến và 1/1 kiểm thử Chrome trên từng hệ điều hành Linux và Windows. Bước đầu lộ trình 3.0 bổ sung lựa chọn nguồn tự động, không phụ thuộc phụ đề gắn trên phim; xem [ROADMAP.md](ROADMAP.md). Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Người dùng xác nhận probe OCR CUDA và 62/62 test trên Windows; phim dài đã đến bước dịch nhưng Ollama timeout. Xem TEST_REPORT.md.
 
 ## Tải mã nguồn
 
@@ -23,7 +23,7 @@ cd translate_film
 2. Mở `install_tools.bat` để cài FFmpeg và Deno qua winget nếu chưa có. Hoặc tự cài `winget install --id Gyan.FFmpeg -e` và `winget install --id DenoLand.Deno -e`. Đóng cửa sổ cũ sau khi cài để làm mới PATH. Deno chỉ cần cho YouTube.
 3. Mở `setup.bat`: tạo `.venv`, cài thư viện từ `requirements.txt` và chạy phép thử giải mã WAV thực tế (không tải mô hình). Cần Internet và dung lượng trống cho PyTorch và các mô hình. Không chạy bằng quyền admin nếu không cần.
    Nếu đã cài bằng WinGet nhưng CMD không tìm thấy công cụ, kiểm tra `where ffmpeg`, `where ffprobe` và `where deno`; mở lại VS Code hoặc bổ sung đúng thư mục chứa executable vào PATH của người dùng. Không cần cài lại nếu executable đã tồn tại.
-4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 152 bài kiểm thử ngoại tuyến, bao gồm kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
+4. Mở `test.bat` để chạy kiểm tra ngoại tuyến. Kết quả `OK` và không có test bị bỏ qua là điều kiện tiếp theo. 157 bài kiểm thử ngoại tuyến dự kiến (152 bài của bản trước, 5 bài mới), bao gồm kiểm thử lõi, giao diện, OCR, hybrid pipeline và khôi phục Ollama (cần NumPy, đã là phụ thuộc của bộ AI), sau đó script kiểm tra bộ giải mã audio thật. Cần thấy cả `OK` và `Audio decoder OK`. Các bài kiểm thử OCR ngoại tuyến sử dụng NumPy và FFmpeg, không cần tải model OCR. Không cần tải phim thật. Sau đó mở `run.bat`.
 5. Trước khi xử lý cả phim dài, kéo một video cục bộ được phép sử dụng, có lời thoại tiếng Trung rõ ngay 30 giây đầu, vào `test_ai.bat`. Bước này chạy **Whisper, NLLB và FFmpeg thật** trên clip thử. Lần đầu sẽ tải mô hình. Kiểm tra file MP4 kết quả và lời dịch mẫu; nếu không đạt, xem lỗi và khắc phục trước khi chạy dài. Nếu đoạn đầu chưa có thoại, dùng lệnh dưới để chọn vị trí khác.
 
 ```powershell
@@ -52,12 +52,22 @@ Khi thấy `Audio decoder OK`, mở lại ứng dụng và tiếp tục dự án
 
 ## 2. Quy trình hằng ngày
 
-- Trang **Tạo phụ đề**: nhập video MP4/MKV/MOV/WEBM, thư mục video hoặc link YouTube mà bạn có quyền tải và xử lý theo điều khoản nền tảng. Link ví dụ được điền sẵn từ yêu cầu. Ứng dụng không vượt DRM/đăng nhập/chặn truy cập. Nếu tải thất bại, thử cập nhật `update_youtube.bat`, hoặc dùng file cục bộ đã được phép tải.
-- Chọn **Cân bằng · NLLB** (Whisper, mặc định CPU), **Ngữ cảnh · Ollama**, **OCR + Whisper · Ollama** (khuyến nghị với phụ đề Trung gắn sẵn), hoặc **OCR · Ollama** (chỉ đọc chữ trong hình). NLLB dịch từng dòng; Ollama dùng tối đa 12 câu trước, 12 câu sau, 12 bản dịch đã chốt gần nhất, từ điển và ghi chú bối cảnh phim. Ngữ cảnh được phục hồi từ checkpoint khi chạy tiếp; không đồng nghĩa với hiểu toàn bộ phim hoặc luôn dịch đúng. Không tự chuyển dịch vụ nếu có lỗi.
+- Trang **Tạo phụ đề**: nhập video MP4/MKV/MOV/WEBM, thư mục video hoặc link YouTube mà bạn có quyền tải và xử lý theo điều khoản nền tảng. Mặc định ô nguồn trống, không gắn với một phim cụ thể. Ứng dụng không vượt DRM/đăng nhập/chặn truy cập. Nếu tải thất bại, thử cập nhật `update_youtube.bat`, hoặc dùng file cục bộ đã được phép tải.
+- Chọn **Tự động · Ollama** (SRT đã chọn, hoặc track văn bản tiếng Trung phù hợp, hoặc Whisper từ âm thanh), **Cân bằng · NLLB** (Whisper, mặc định CPU), **Ngữ cảnh · Ollama**, **OCR + Whisper · Ollama** (khuyến nghị với phụ đề Trung gắn sẵn), hoặc **OCR · Ollama** (chỉ đọc chữ trong hình). NLLB dịch từng dòng; Ollama dùng tối đa 12 câu trước, 12 câu sau, 12 bản dịch đã chốt gần nhất, từ điển và ghi chú bối cảnh phim. Ngữ cảnh được phục hồi từ checkpoint khi chạy tiếp; không đồng nghĩa với hiểu toàn bộ phim hoặc luôn dịch đúng. Không tự chuyển dịch vụ nếu có lỗi.
 - Chọn **SRT / ASS — kiểm tra trước**. Bấm Bắt đầu. Đổi sang trang Nhật ký để theo dõi. Có thể dừng an toàn sau mỗi phần đã lưu; khi đang chạy model hoặc đang đợi Ollama, thao tác dừng có thể phải chờ phần hiện tại.
 - Trang **Biên tập phụ đề**: tìm tiếng Trung/Việt hoặc mốc bắt đầu, lọc câu cần rà soát, sửa câu và thời gian, thêm/xóa, thay thế văn bản, xem khung hình tại câu đã chọn, Ctrl+Enter để áp dụng và Ctrl+S để lưu. Phần mềm chỉ xem khung hình tĩnh, không phải trình phát phim tích hợp; nút Mở video dùng trình phát hệ thống.
 - Chọn Xuất video: **MP4** gắn chữ cố định, mã hóa lại hình ảnh; **MKV** chứa phụ đề bật/tắt, sao chép luồng video/audio. Kiểu chữ và dải che phụ đề gốc chỉ áp dụng khi xuất MP4. Khi chọn MP4, nếu vùng che cũ là 0, ứng dụng đề xuất 16% tính từ đáy. Chỉnh 0–40% ngay ở trang tạo phụ đề hoặc hộp thoại xuất; 0 tắt. Trong hộp thoại xuất, bấm Xem trước vùng che để xem khung hình thật tại câu đang chọn. Tăng tỷ lệ nếu còn chữ Trung và kiểm tra nhiều cảnh. Dải che đen phủ kín vùng chọn, không phải OCR, inpainting hay xóa chữ AI; có thể che hình ảnh bên dưới. MKV sao chép hình ảnh nên không che chữ đã gắn.
 - Thư viện dự án: mở bản dịch mới nhất, tiếp tục lần xử lý dở, mở bản dịch cũ, mở thư mục dự án. Khi nguồn video thay đổi kích thước/thời điểm sửa, tạo dự án mới để tránh cache sai. Không di chuyển nguồn hay thư mục kết quả khi đang xử lý.
+
+### Nguồn tự động: phim có hoặc không có chữ Trung
+
+Chọn **Tự động · Ollama** trên trang Tạo phụ đề, hoặc đặt Nguồn nhận diện = `auto` trong Cài đặt. SRT tiếng Trung nhập tay được ưu tiên và không bị xóa khi chọn preset. Nếu không có SRT, ứng dụng chỉ tự chọn khi có đúng một track phụ đề văn bản với nhãn tiếng Trung rõ ràng (ví dụ `zho`, `chi`, `zh`), không phải track forced/comment/cho người khiếm thính hoặc phụ đề dạng ảnh. Track được trích bằng FFmpeg; nếu không phù hợp, không đọc được, không đủ chữ Hán hoặc có lời thoại khác nhau chồng thời gian, chương trình chuyển sang Whisper. Nếu không có audio, hãy chọn OCR với phim có chữ gắn trên hình, hoặc cung cấp SRT.
+
+- Phim không có phụ đề: nhận diện lời thoại từ audio bằng Faster Whisper; không cần OCR.
+- Track tiếng Trung có nhãn đúng có thể vẫn thiếu lời thoại hoặc chứa lỗi: chế độ auto không xác minh độ đầy đủ bằng âm thanh. Khi nghi ngờ, chọn `whisper` hoặc `hybrid` thủ công. Track không nhãn hoặc nhiều track Trung không được tự đoán.
+- Phim có chữ gắn trên hình: chọn **OCR + Whisper · Ollama** để đối chiếu; auto chưa tự phát hiện chữ gắn trên hình. Auto không mặc định thêm dải che đen MP4.
+- Nguồn thực tế được ghi trong `recognition_report.json`. Cache Whisper cũ giữ nguyên; track nhúng dùng cache riêng theo video và chỉ số stream. Nếu một track trước đó không đọc được nhưng sau này trích được, bản nhận diện mới sẽ có revision riêng. Tất cả preset cũ vẫn hoạt động.
+- Ứng dụng mới không tự nạp từ điển mẫu hoặc URL của phim trước. Thiết lập cũ vẫn được khôi phục để không làm mất ngữ cảnh/checkpoint. Khi chuyển phim, kiểm tra và bỏ SRT, ghi chú, từ điển cũ nếu không phù hợp. Nút **Bỏ từ điển** xóa lựa chọn hiện tại, không xóa file. Khi sửa từ điển trong giao diện, mỗi nội dung được lưu thành file riêng để không ghi đè từ điển của revision cũ.
 
 ### Dịch phim theo ngữ cảnh bằng Ollama
 
@@ -215,7 +225,7 @@ Thời gian thực tế phụ thuộc CPU/GPU, model, lượng lời thoại, đ
 - `audio_track=0` mặc định nhận diện luồng âm thanh đầu. Chọn track khác nếu có nhiều ngôn ngữ. Video xuất giữ các luồng audio; MKV sẽ giữ codec nguồn nếu tương thích.
 - Chọn SRT tiếng Trung UTF-8 nếu đã có: bỏ qua cả Whisper và OCR, dịch theo timeline SRT (có thể gộp câu nếu bật). Nguồn SRT chỉ dành cho một video, không phải cả thư mục. Chú ý SRT sai hoặc vượt quá thời lượng sẽ báo lỗi.
 - Ollama cần chạy trên `127.0.0.1:11434`, model cục bộ được tải trước. Chế độ `auto`, `modern`, `historical` định hướng cách xưng hô. Thay ghi chú phim tạo revision Ollama riêng nhưng giữ cache nhận diện. Bộ dịch xác minh đủ ID, thử lại và chia nhỏ batch nếu JSON không hợp lệ hoặc timeout; lưu tiến độ theo yêu cầu nhỏ. Không dùng tên model cloud.
-- Từ điển mẫu dành cho phim 转移体感: `names` dùng trong prompt Ollama; `replace_vi` là thay cụm từ kết quả cho cả hai bộ dịch. NLLB không đảm bảo giữ đúng mọi tên gốc. Chỉnh trong giao diện rồi dịch lại; bản dịch cũ vẫn được giữ. Không áp đặt từ điển phim này cho phim khác nếu không phù hợp.
+- Từ điển mẫu `glossary.json` dành cho phim 转移体感 (chọn thủ công nếu phù hợp, không còn tự nạp khi cài mới): `names` dùng trong prompt Ollama; `replace_vi` là thay cụm từ kết quả cho cả hai bộ dịch. NLLB không đảm bảo giữ đúng mọi tên gốc. Chỉnh trong giao diện rồi dịch lại; bản dịch cũ vẫn được giữ. Không áp đặt từ điển phim này cho phim khác nếu không phù hợp.
 - Cỡ chữ dùng hệ quy chiếu 720 dòng, tự điều chỉnh theo tỷ lệ phim ngang/dọc. Rà lại dải che chữ bằng Xem khung hình. QC cảnh báo chữ Hán còn sót, đọc nhanh, quá dài, quá ngắn, chồng thời gian và vượt thời lượng; Ollama có thể kiểm định/sửa với auto hoặc full; không bảo đảm đúng ngữ nghĩa.
 
 ## 5. Dữ liệu và cấu trúc
@@ -249,7 +259,8 @@ setup.bat / run.bat     Cài đặt / khởi chạy
 install_tools.bat       Cài công cụ hệ thống theo yêu cầu
 update_youtube.bat      Cập nhật yt-dlp
 test.bat / test_ai.bat  Test ngoại tuyến / test AI thật
-glossary.json           Từ điển mẫu
+glossary.json           Từ điển mẫu (không tự nạp)
+ROADMAP.md              Phạm vi và lộ trình nâng cấp 3.0
 TEST_REPORT.md          Kết quả kiểm thử và giới hạn
 ```
 
@@ -310,6 +321,8 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — cỡ chữ và timeline | Cỡ chữ preview/MP4, sửa mốc thời gian, thêm câu trong khoảng trống, tách câu tại vị trí phát; kiểm tra chồng thời gian và revision. | 149/149 offline + 1/1 Chrome trên mỗi hệ điều hành Windows và Linux; video tổng hợp, không kiểm thử phim thật. |
 
 | 2.1.0 RC1 — xóa câu cùng video | Xóa câu đã chọn có xác nhận, giữ playhead, chèn thay thế từ mốc cũ, hoàn tác lần xóa gần nhất, chống ghi nhầm dòng; không cho SRT rỗng. | 152/152 offline và 1/1 Chrome trên mỗi hệ điều hành Windows/Linux; video mẫu tổng hợp. |
+
+| 2.1.0 RC1 — nền tảng 3.0, bước 1 | Nguồn auto: SRT/track Trung văn bản/Whisper, giữ OCR tùy chọn; từ điển mặc định trống, lưu từ điển theo nội dung, không tự che khi auto. | Thêm 5 test offline, chờ CI Windows/Linux và kiểm chứng AI thật. |
 
 ## 9. Quy định cập nhật tài liệu
 
