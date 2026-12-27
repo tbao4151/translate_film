@@ -234,3 +234,9 @@ OK
 - Bổ sung 3 test offline (2 ManualSession, 1 HTTP), mở rộng Tk và Chrome cho xác nhận/hủy, xóa, hoàn tác, chèn lại mốc cũ, đồng bộ và lưu SRT. Tổng dự kiến 152 offline + 1 Chrome mỗi hệ điều hành. Chưa có kết quả CI bản này. Video tổng hợp, không dùng phim người dùng.
 
 - CI commit `a731d5d`, [51600029906](https://github.com/tbao4151/translate_film/actions/runs/51600029906): thành công toàn bộ. Linux 152/152 offline (8,533 giây), 1/1 Chrome (14,872 giây); Windows 152/152 offline (18,558 giây), 1/1 Chrome (12,873 giây). Không có test bị bỏ qua trong các bộ kiểm thử chạy. Xác nhận xóa, hủy, hoàn tác, chèn thay thế, giữ mốc thời gian/playhead và ghi SRT đúng; video mẫu tổng hợp. Chưa kiểm thử phim thật của người dùng hoặc chạy lại AI/GPU.
+
+## Nền tảng 3.0 — bước 1: nhận diện tự động và dữ liệu độc lập
+
+- Thêm 5 kiểm thử ngoại tuyến: chọn track văn bản tiếng Trung và từ chối track không phù hợp; trích track SRT thật bằng FFmpeg, tái sử dụng cache và ưu tiên SRT nhập tay; phim chỉ có audio dùng cache Whisper; track gắn nhãn sai chuyển Whisper; UI preset auto giữ SRT và không tự thêm dải che. Các phép thử nhận diện/dịch sử dụng model giả lập.
+- Dự kiến 157 test offline và bài Chrome hiện có trên mỗi hệ điều hành. Môi trường tác giả không thể clone repo do DNS github.com; chưa chạy bộ test mới, chờ CI của PR. Không khẳng định chất lượng nhận diện âm thanh thật, dịch thuật hoặc hiệu năng GPU đã được kiểm chứng.
+- Chưa tự phát hiện phụ đề gắn trên hình, chưa kiểm định mức đầy đủ của track nhúng, chưa thêm diarization hoặc bộ nhớ toàn phim. Các mode và cache cũ vẫn được giữ theo thiết kế; cần xác minh bằng test hồi quy.
