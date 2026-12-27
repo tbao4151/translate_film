@@ -86,7 +86,7 @@ class Settings:
         if self.dialogue_style not in {'auto','modern','historical'}: raise ValueError('Phong cách dịch không hợp lệ.')
         if not 0 <= self.audio_track <= 99 or self.youtube_quality not in (480,720,1080): raise ValueError('Thiết lập nguồn không hợp lệ.')
         if not 1 <= self.margin <= 25: raise ValueError('Vị trí phụ đề phải từ 1 đến 25% chiều cao.')
-        if self.source_mode not in {'whisper','ocr','hybrid'} or self.ocr_profile not in {'fast','full'} or self.ocr_device not in {'cpu','cuda','auto'}: raise ValueError('Thiết lập nguồn OCR không hợp lệ.')
+        if self.source_mode not in {'auto','whisper','ocr','hybrid'} or self.ocr_profile not in {'fast','full'} or self.ocr_device not in {'cpu','cuda','auto'}: raise ValueError('Thiết lập nguồn nhận diện hoặc OCR không hợp lệ.')
         if self.ocr_fps not in (2,3,4,5,6) or not 1<=self.ocr_threads<=16 or not 10<=self.ocr_bottom<=60 or not 40<=self.ocr_center<=100 or not 0<=self.ocr_offset<=25 or self.ocr_bottom+self.ocr_offset>100: raise ValueError('Vùng quét hoặc tốc độ OCR không hợp lệ.')
         if self.grouping not in {'off','smart','ai'} or self.review_mode not in {'off','auto','full'}: raise ValueError('Thiết lập gộp câu/kiểm định không hợp lệ.')
         if self.translator!='ollama' and (self.grouping=='ai' or self.review_mode!='off'): raise ValueError('Gộp câu bằng AI và sửa bản dịch cần bộ dịch Ollama. NLLB dùng smart/off, kiểm định off.')
@@ -212,7 +212,7 @@ def probe_info(path):
     v=next(s for s in streams if s.get('codec_type')=='video'); w,h=int(v['width']),int(v['height'])
     for side in v.get('side_data_list',[]):
         if abs(int(side.get('rotation',0))) % 180 == 90: w,h=h,w; break
-    return {'duration':duration,'width':w,'height':h,'audio_tracks':sum(x.get('codec_type')=='audio' for x in streams),'size':Path(path).stat().st_size}
+    return {'duration':duration,'width':w,'height':h,'audio_tracks':sum(x.get('codec_type')=='audio' for x in streams),'subtitle_streams':[x for x in streams if x.get('codec_type')=='subtitle'],'size':Path(path).stat().st_size}
 
 def probe(path):
     d=probe_info(path); return d['duration'],bool(d['audio_tracks'])
@@ -554,6 +554,76 @@ def preview(video,cue,s,max_width=680,max_height=360):
         Job(lambda _:None).run(cmd,cwd=td,quiet=True); return dest.read_bytes()
 
 
+# Only text streams with an explicit Chinese language tag are eligible.
+# Do not infer the language of unknown, image-based or ambiguous tracks.
+EMBEDDED_TEXT_CODECS = {'subrip','ass','ssa','mov_text','webvtt','text'}
+
+
+def chinese_subtitle_stream(streams):
+    candidates=[]
+    for stream in streams:
+        codec=stream.get('codec_name','')
+        lang=str((stream.get('tags') or {}).get('language','')).lower().replace('_','-')
+        disposition=stream.get('disposition') or {}
+        index=stream.get('index')
+        if (codec not in EMBEDDED_TEXT_CODECS or type(index) is not int or index<0
+                or lang.split('-')[0] not in {'zh','zho','chi','cmn','yue'}
+                or any(disposition.get(k) for k in ('forced','comment','hearing_impaired'))):
+            continue
+        candidates.append(index)
+    return candidates[0] if len(candidates)==1 else None
+
+
+def extract_embedded_subtitle(video,index,duration,job):
+    """Extract a single text subtitle track; keep original media untouched."""
+    with tempfile.TemporaryDirectory(prefix='avs_embedded_') as td:
+        path=Path(td)/'source.srt'
+        job.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',video,
+                 '-map',f'0:{index}','-c:s','srt',path],quiet=True)
+        cues=read_srt(path)
+    cleaned=[]
+    for c in cues:
+        text=clean_text(re.sub(r'</?(?:b|i|u|s|font)(?:\s[^>]*)?>','',c.text,flags=re.I))
+        if not text: continue
+        if c.end>duration+.05: raise ValueError('Track phụ đề vượt quá thời lượng video.')
+        if c.start<duration: cleaned.append(Cue(c.start,min(c.end,duration),text))
+    # Guard against misleading metadata. This is not a completeness check.
+    if not cleaned or sum(bool(re.search(r'[\u3400-\u9fff\uf900-\ufaff]',c.text)) for c in cleaned)*2<len(cleaned):
+        raise ValueError('Track được gắn nhãn tiếng Trung nhưng không đủ văn bản tiếng Trung.')
+    if any(b.start<a.end and a.text!=b.text for a,b in zip(cleaned,cleaned[1:])):
+        raise ValueError('Track có các lời thoại khác nhau chồng thời gian; cần chọn nguồn thủ công.')
+    return normalize(cleaned)
+
+
+def resolve_auto_source(video,info,root,ident,job):
+    """Return (cues, recognition_id, audit), or None to use Whisper."""
+    job.check()
+    index=chinese_subtitle_stream(info.get('subtitle_streams',[]))
+    if index is None:
+        job.log('Tự động: không có đúng một track phụ đề văn bản tiếng Trung phù hợp; dùng âm thanh Whisper.')
+        return None
+    recognition_id=digest(['embedded-text-v1',ident,index])
+    folder=root/'.cache'/('recognition_'+recognition_id)
+    cache=folder/'all.json'
+    if cache.exists():
+        cues=load_cues(cache)
+        if not cues: raise ValueError('Checkpoint track phụ đề rỗng.')
+        job.log('Tự động: dùng lại track phụ đề tiếng Trung đã lưu.')
+    else:
+        job.log(f'Tự động: thử trích track phụ đề tiếng Trung #{index}.')
+        try:
+            cues=extract_embedded_subtitle(video,index,info['duration'],job)
+        except Cancelled:
+            raise
+        except (RuntimeError,ValueError,OSError) as exc:
+            job.check()
+            job.log('Tự động: track phụ đề không sử dụng được; chuyển sang Whisper. '+str(exc)[-400:])
+            return None
+        job.check()
+        dump_cues(cache,cues)
+    return cues,recognition_id,{'source':'embedded','stream_index':index,'cues':len(cues)}
+
+
 def recognize_asr(video,s,job,info,asr_dir,source_srt,whisper_factory=Whisper,progress_base=0,progress_span=45,allow_empty=False):
     duration=info['duration']; has_audio=bool(info['audio_tracks'])
     asr_dir.mkdir(parents=True,exist_ok=True); full_asr=asr_dir/'all.json'
@@ -713,7 +783,9 @@ def _process_video(video,s,job,whisper_factory=Whisper,translator_factory=None):
     asr_dir=root/'.cache'/('asr_'+asr_id); asr_dir.mkdir(parents=True,exist_ok=True)
     full_asr=asr_dir/'all.json'
     glossary=load_glossary(s.glossary)
-    recognition_id=asr_id if source_srt or s.source_mode=='whisper' else digest([pipeline.SOURCE_VERSION,ident,s.source_mode,ocr_config(s),asr_id if s.source_mode=='hybrid' else None])
+    # Resolve auto before computing revision/cache identity. An explicit SRT always wins.
+    embedded=resolve_auto_source(video,info,root,ident,job) if s.source_mode=='auto' and not source_srt else None
+    recognition_id=embedded[1] if embedded else asr_id if source_srt or s.source_mode in ('auto','whisper') else digest([pipeline.SOURCE_VERSION,ident,s.source_mode,ocr_config(s),asr_id if s.source_mode=='hybrid' else None])
     group_key=group_identity(s,recognition_id)
     trans_key=[VERSION,recognition_id,s.translator,s.translation_device,s.ollama_model,s.dialogue_style,glossary]
     if s.grouping!='off': trans_key.extend(['group',group_key])
@@ -725,7 +797,11 @@ def _process_video(video,s,job,whisper_factory=Whisper,translator_factory=None):
     meta={'video':str(video),'duration':duration,'settings':dc.asdict(s),'zh':str(zh_path),'vi':str(vi_path),'asr_id':asr_id,'recognition_id':recognition_id,'translation_id':trans_id,'revision':str(revision),'source_identity':ident,'complete_subtitles':False}
     save_json(root/'run.json',meta)
     if not (root/'project.json').exists(): save_json(root/'project.json',meta)
-    if source_srt or s.source_mode=='whisper':
+    if embedded:
+        raw,_,audit=embedded
+    elif source_srt or s.source_mode in ('auto','whisper'):
+        if s.source_mode=='auto' and not source_srt and not has_audio:
+            raise ValueError('Không có track phụ đề tiếng Trung phù hợp hoặc âm thanh. Chọn OCR nếu chữ Trung nằm trên hình, hoặc nhập SRT.')
         raw=recognize_asr(video,s,job,info,asr_dir,source_srt,whisper_factory)
         audit={'source':'srt' if source_srt else 'whisper','cues':len(raw)}
     else:
@@ -865,7 +941,7 @@ def preflight(source,s,job,translation_only=False):
     if translation_only: pass
     elif s.source_srt: read_srt(s.source_srt)
     else:
-        if s.source_mode in ('whisper','hybrid'): required.append('faster_whisper')
+        if s.source_mode in ('auto','whisper','hybrid'): required.append('faster_whisper')
         if s.source_mode in ('ocr','hybrid'):
             from ocr_runtime import gpu_python
             if s.ocr_device=='cuda' and not gpu_python().is_file(): raise RuntimeError('Chưa cài môi trường OCR GPU. Chạy setup_ocr_gpu.bat hoặc chọn cpu/auto.')
