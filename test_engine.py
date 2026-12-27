@@ -44,6 +44,15 @@ class Core(unittest.TestCase):
     def test_settings(self):
         for kw in ({'chunk_minutes':0},{'margin':30},{'audio_track':-1},{'youtube_quality':123},{'translator':'ollama','ollama_model':'qwen:cloud'},{'translator':'ollama','ollama_model':'x-CLOUD'}):
             with self.subTest(kw=kw),self.assertRaises(ValueError): engine.Settings('out',**kw).validate()
+    def test_auto_chinese_text_stream_selection(self):
+        stream={'index':3,'codec_name':'subrip','tags':{'language':'zho'},'disposition':{}}
+        self.assertEqual(engine.chinese_subtitle_stream([stream]),3)
+        for bad in [dict(stream,tags={'language':'eng'}),dict(stream,tags={}),
+                    dict(stream,codec_name='hdmv_pgs_subtitle'),dict(stream,disposition={'forced':1}),
+                    dict(stream,disposition={'comment':1}),dict(stream,disposition={'hearing_impaired':1})]:
+            self.assertIsNone(engine.chinese_subtitle_stream([bad]))
+        self.assertIsNone(engine.chinese_subtitle_stream([stream,dict(stream,index=4)]))
+        engine.Settings('out',source_mode='auto').validate()
     def test_project_lock(self):
         with tempfile.TemporaryDirectory() as td,engine.project_lock(td):
             with self.assertRaises(RuntimeError):
@@ -131,6 +140,57 @@ class Integration(unittest.TestCase):
         cmd+=['-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p']+(['-c:a','aac','-shortest'] if audio else ['-an'])+[video]; self.job.run(cmd,quiet=True); return video
     def source_srt(self,cues): p=self.d/'nguon.zh.srt'; engine.write_srt(p,cues); return p
     def meta(self,root): return engine.load_json(root/'project.json')
+    def test_auto_embedded_chinese_track_and_manual_override(self):
+        video=self.make_video(audio=False)
+        source=self.source_srt([engine.Cue(.2,1.6,'你好'),engine.Cue(2,3,'再见')])
+        mux=self.d/'chinese.mkv'
+        self.job.run(['ffmpeg','-v','error','-y','-i',video,'-i',source,'-map','0:v:0','-map','1:0',
+                      '-c:v','copy','-c:s','srt','-metadata:s:s:0','language=zho',mux],quiet=True)
+        def no_whisper(*args): raise AssertionError('Embedded track should not call Whisper')
+        s=engine.Settings(str(self.out),source_mode='auto')
+        root=engine.process_video(mux,s,self.job,no_whisper,FakeTranslator)
+        m=self.meta(root)
+        self.assertEqual([c.text for c in engine.read_srt(m['zh'])],['你好','再见'])
+        self.assertEqual(engine.load_json(Path(m['revision'])/'recognition_report.json')['source'],'embedded')
+        with patch('engine.extract_embedded_subtitle',side_effect=AssertionError('Embedded checkpoint should be reused')):
+            engine.process_video(mux,s,self.job,no_whisper,FakeTranslator)
+        override=self.d/'override.srt'; engine.write_srt(override,[engine.Cue(.5,2,'谢谢')])
+        engine.process_video(mux,dataclasses.replace(s,source_srt=str(override)),self.job,no_whisper,FakeTranslator)
+        m2=self.meta(root)
+        self.assertNotEqual(m['recognition_id'],m2['recognition_id'])
+        self.assertEqual(engine.read_srt(m2['zh'])[0].text,'谢谢')
+        self.assertTrue(Path(m['zh']).exists())
+    def test_auto_audio_only_reuses_whisper_cache(self):
+        video=self.make_video(); calls=[]
+        class Speech:
+            def __init__(self,s,j): pass
+            def run(self,wav,j):
+                calls.append(1)
+                return [engine.Cue(.2,1.5,'你好')]
+            def close(self): pass
+        s=engine.Settings(str(self.out),source_mode='auto')
+        root=engine.process_video(video,s,self.job,Speech,FakeTranslator)
+        m=self.meta(root)
+        self.assertEqual(engine.load_json(Path(m['revision'])/'recognition_report.json')['source'],'whisper')
+        self.assertEqual(engine.read_srt(m['zh'])[0].text,'你好')
+        engine.process_video(video,dataclasses.replace(s,source_mode='whisper'),self.job,Speech,FakeTranslator)
+        self.assertEqual(calls,[1])
+        self.assertEqual(self.meta(root)['recognition_id'],m['recognition_id'])
+    def test_auto_mislabeled_subtitle_falls_back_to_audio(self):
+        video=self.make_video()
+        source=self.source_srt([engine.Cue(.2,2,'Hello')])
+        mux=self.d/'wrong-language.mkv'
+        self.job.run(['ffmpeg','-v','error','-y','-i',video,'-i',source,'-map','0:v:0','-map','0:a:0',
+                      '-map','1:0','-c:v','copy','-c:a','copy','-c:s','srt',
+                      '-metadata:s:s:0','language=zho',mux],quiet=True)
+        class Speech:
+            def __init__(self,s,j): pass
+            def run(self,wav,j): return [engine.Cue(.2,2,'你好')]
+            def close(self): pass
+        root=engine.process_video(mux,engine.Settings(str(self.out),source_mode='auto'),self.job,Speech,FakeTranslator)
+        m=self.meta(root)
+        self.assertEqual(engine.load_json(Path(m['revision'])/'recognition_report.json')['source'],'whisper')
+        self.assertEqual(engine.read_srt(m['zh'])[0].text,'你好')
     def test_chunk_checkpoint_cancel_resume(self):
         video=self.make_video(duration=62,size='160x90',fps=5); calls=[]; stop=threading.Event()
         class FakeWhisper:
