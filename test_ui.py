@@ -52,6 +52,14 @@ class UI(unittest.TestCase):
         while not any(getattr(w,'image',None) for w in walk(d)) and time.monotonic()<deadline: a.update(); time.sleep(.03)
         self.assertTrue(any(getattr(w,'image',None) for w in walk(d))); a.tk.call(d.protocol('WM_DELETE_WINDOW')); a.update()
         self.assertFalse(d.winfo_exists())
+    def test_auto_source_preset_keeps_explicit_srt_and_no_mask(self):
+        a=self.app; a.v['source_srt'].set('chosen.zh.srt')
+        a.preset.set('Tự động · Ollama'); a.apply_preset()
+        s=a.settings()
+        self.assertEqual((s.source_mode,s.translator,s.grouping,s.review_mode),('auto','ollama','smart','auto'))
+        self.assertEqual(s.source_srt,'chosen.zh.srt')
+        a.select_output(1)
+        self.assertEqual(a.settings().cover_bottom,0)
     def test_hybrid_preset_and_ocr_preview(self):
         import tkinter as tk
         a=self.app; a.source.set(str(self.video)); a.preset.set('OCR + Whisper · Ollama'); a.apply_preset()
