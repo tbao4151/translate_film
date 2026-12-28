@@ -1,5 +1,19 @@
 # Báo cáo kiểm thử — Vietsub Studio 2.1.0 RC1
 
+## Mốc đối chiếu 28/12/2026 · e4b787a
+
+Windows x64 build 26300, RAM 16 GB, RTX 3050 Laptop 4096 MiB, driver 610.91, FFmpeg/FFprobe 9.1 full, Python 3.12.9, PyAV 18.1.1. [CI của PR #4](https://github.com/tbao4151/translate_film/actions/runs/52191432956) cũng đã xanh trên Windows và Ubuntu.
+
+Trong PowerShell dùng Python của `.venv` và `$env:PYTHONUTF8=1`. Kiểm tra cú pháp `python -m compileall -q -l .` đạt. `python check_audio_decode.py` đạt với WAV thật. Lượt đầu 157 đạt, 1 lỗi thiếu Playwright, 0 bỏ qua. Cài riêng bằng `python -m pip install --target "$env:LOCALAPPDATA\VietsubDev\browser-test" playwright`, đặt PYTHONPATH đến thư mục đó, chạy lại:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_manual_subtitles test_video_review test_video_review_browser
+```
+
+**158 đạt, 0 lỗi, 0 bỏ qua**, 34,776 giây. Có Chrome thật với video tổng hợp, FFmpeg và Tk, dùng model giả lập. Không kiểm thử YouTube. Các mục lịch sử bên dưới phản ánh môi trường từng lần chạy.
+
+## Môi trường ban đầu
+
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 
 ## Kiểm thử trên Windows và bản sửa encoding (23/12/2026)

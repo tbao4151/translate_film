@@ -1,5 +1,7 @@
 # Vietsub Studio 2.1.0 RC1 — Hybrid OCR & Whisper
 
+Nhánh phát triển .NET cho Windows xuất phát từ [PR #4](https://github.com/tbao4151/translate_film/pull/4). Xem [kiểm kê mã nguồn](docs/AUDIT.md) và [kết quả kiểm thử](TEST_REPORT.md). Hướng dẫn Python bên dưới vẫn dùng được độc lập.
+
 Ứng dụng desktop Windows tạo phụ đề tiếng Việt cho phim tiếng Trung, xử lý cục bộ không cần API trả phí. Bản 2.1 RC1 tích hợp OCR toàn phim, OCR + Whisper, gộp câu theo ngữ cảnh, kiểm định/sửa bản dịch Ollama, xem trước vùng OCR và tăng tốc CUDA/NVENC tùy chọn. Bản ổn định trước thay đổi này đạt 152/152 kiểm thử ngoại tuyến và 1/1 kiểm thử Chrome trên từng hệ điều hành Linux và Windows. Bước đầu lộ trình 3.0 bổ sung lựa chọn nguồn tự động, không phụ thuộc phụ đề gắn trên phim; xem [ROADMAP.md](ROADMAP.md). Người dùng đã xác nhận bản OCR CPU trước đó xử lý clip 60 giây trong 76,9 giây, tạo 36 đoạn SRT; bản 2.1 gom mẫu đó thành 17 đoạn. Người dùng xác nhận probe OCR CUDA và 62/62 test trên Windows; phim dài đã đến bước dịch nhưng Ollama timeout. Xem TEST_REPORT.md.
 
 ## Tải mã nguồn
@@ -287,6 +289,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · Windows | Kiểm kê PR #4 và xác lập mốc đối chiếu trước khi chuyển sang .NET. | 158/158 bài Python đạt trên Windows. Chưa phát hành. |
 | 2.0.0 RC | Giao diện desktop, xử lý theo đoạn và checkpoint, NLLB/Ollama, biên tập SRT/ASS, xuất MP4/MKV, thư viện dự án và kiểm tra chất lượng. Nhập mã nguồn lên GitHub, bổ sung hướng dẫn tải/cài đặt và quy định bảo trì tài liệu. | 25 bài test lõi/giao diện trên Linux đạt; chưa xác minh AI thật, YouTube thật và Windows. |
 | 2.0.0 RC — 23/12/2026 | Sửa bài test đọc ASS bằng UTF-8 thay vì encoding hệ thống, thêm kiểm tra nội dung tiếng Việt. Ghi nhận cài đặt trên Windows Python 3.12.9 và cách khắc phục PATH WinGet. | 25/25 test trên Linux sau sửa; test ASS đạt khi mô phỏng cp1258; chờ kiểm thử lại Windows. |
 | 2.0.0 RC — sửa tương thích PyAV | Giới hạn PyAV dưới 19; thêm kiểm tra bộ giải mã WAV trong setup và test; hướng dẫn phục hồi môi trường cũ. | 25/25 test Linux, kiểm tra logic phép thử bằng decoder giả lập đạt; chưa chạy bộ giải mã thật sau sửa trên Windows. |
