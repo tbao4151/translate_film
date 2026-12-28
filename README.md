@@ -289,6 +289,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | FFprobe, Whisper.cpp cục bộ, checkpoint từng đoạn, nhập SRT/ASS hoặc track và xuất SRT/ASS/MP4/MKV. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Kết nối Gemini theo model do người dùng chọn, giới hạn lượt gọi và dự toán, lưu khóa bằng DPAPI. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Thiết lập .NET 10 LTS và hợp đồng dữ liệu, khóa câu, thời gian, QC và bộ nhớ riêng cho phim. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · Windows | Kiểm kê PR #4 và xác lập mốc đối chiếu trước khi chuyển sang .NET. | 158/158 bài Python đạt trên Windows. Chưa phát hành. |
