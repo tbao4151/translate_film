@@ -203,15 +203,27 @@ internal sealed partial class StudioViewModel(IStudioService service) : Observab
         Notify(nameof(Clock));
     }
 
-    private IProgress<JobProgress> Monitor(CancellationToken token) =>
-        new Progress<JobProgress>(p =>
+    private sealed class InlineProgress(Action<JobProgress> update) : IProgress<JobProgress>
+    {
+        public void Report(JobProgress value) => update(value);
+    }
+
+    private IProgress<JobProgress> Monitor(CancellationToken token)
+    {
+        void Update(JobProgress p)
         {
             if (_job?.Token != token || token.IsCancellationRequested) return;
             _progress = p;
             var count = p.Total > 0 ? $"   {p.Completed}/{p.Total}" : "";
             Report($"{p.Stage}{count}   {p.Detail}".Trim());
             NotifyActivity();
-        });
+        }
+
+        // WPF serializes notifications on the dispatcher. Without it Progress<T>
+        // queues callbacks to the thread pool, where they can race the final error.
+        return SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext
+            ? new Progress<JobProgress>(Update) : new InlineProgress(Update);
+    }
 
     private void SetProject(Project? project)
     {
