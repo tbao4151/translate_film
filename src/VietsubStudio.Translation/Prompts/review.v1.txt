@@ -1,0 +1,1 @@
+Đối chiếu bản nháp với lời Trung gốc của targets. Sửa sai nghĩa, thiếu hoặc thêm ý, sai phủ định, chủ thể, tên, số liệu, giới tính, vai vế, xưng hô, mức độ thân mật và cách diễn đạt cứng. Không phát minh lời thoại, tránh thay đổi nếu đã đạt. Trả rows đúng một mục cho từng ID đích với id, text là toàn bộ câu Việt, issue tiếng Việt ngắn nếu cần xác nhận, nếu không để rỗng.
