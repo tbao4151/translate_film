@@ -23,7 +23,7 @@ Nhập SRT/ASS hoặc track văn bản không cần tải model. Nhận diện g
 
 ### Từ phim đến phụ đề
 
-1. **Mở video** MP4, MKV, MOV, AVI, WEBM hoặc TS cục bộ. Chọn đúng luồng tiếng Trung ở **Nguồn phim**. Không có chữ Trung thì giữ lựa chọn nhận diện giọng nói. Nếu chọn cả tệp và track, SRT/ASS ngoài được ưu tiên. Track có thể thiếu lời thoại. Tệp nhập cần UTF-8, đúng thời lượng và không chồng lấn.
+1. **Mở video** MP4, MKV, MOV, AVI, WEBM hoặc TS cục bộ. Chọn đúng luồng tiếng Trung ở **Nguồn phim**. Không có chữ Trung thì giữ lựa chọn nhận diện giọng nói. Nếu chọn cả tệp và track, SRT/ASS ngoài được ưu tiên. Tệp nhập cần UTF-8, đúng thời lượng và không chồng lấn. Tùy chọn **Dùng Whisper bổ sung lời thoại thiếu** chạy nhận diện trên toàn bộ luồng tiếng, thêm câu vào khoảng trống và gắn cảnh báo tại chỗ bất đồng. Không tự thay lời trong tệp. Đây là một bản nguồn riêng. **Nhật ký** cho biết RAM, ổ tạm, GPU NVIDIA khi đọc được, bộ lọc và encoder có trong FFmpeg.
 2. Bấm **Nhận diện hoặc nhập phụ đề** để làm việc trên máy. Mở **Bộ nhớ phim** để thêm ghi chú và các cặp thuật ngữ như `中文=Tiếng Việt` trước khi dịch. Mở lại cùng video để xem bản lưu gần nhất. Chọn lại đúng nguồn để tiếp tục nhận diện dở.
 3. Trong **Gemini**, nhập khóa, tải danh sách model hỗ trợ tạo nội dung, chọn model dịch, tùy chọn model phân tích và hiệu đính riêng. Chỉ lưu khóa nếu muốn dùng lại trên tài khoản Windows này. Chọn hạn mức số lượt cho mỗi lần chạy, nhập giá USD mỗi triệu token đầu vào và đầu ra cao nhất trong các model đã chọn cùng trần USD, hoặc xác nhận tài khoản miễn phí sau khi tự kiểm tra. Đây là dự toán, không đảm bảo hóa đơn. Retry cũng tính lượt. Xác nhận gửi **văn bản** trong từng lượt. Chọn **Dịch các câu trống** hoặc **Nhận diện và dịch**.
 4. Fast phân tích và dịch theo cảnh. Balanced thêm hiệu đính nhóm có rủi ro theo từ khóa, độ dài và cảnh báo. Professional thêm đề xuất sửa tiếng Trung, hiệu đính và rà tính nhất quán theo ngữ cảnh. Chưa có benchmark chứng minh chế độ nào dịch tốt hơn. Nếu hết lượt hoặc mất mạng, mở lại, kiểm tra ngân sách rồi tiếp tục dịch các câu trống. Các nhóm đã lưu được giữ lại.
@@ -323,6 +323,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Bổ sung kiểm tra độ phủ lời thoại bằng ASR, chẩn đoán phần cứng, sửa tương phản tab và tiêu đề, thêm phép thử nhận diện thật qua .NET. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Thêm kiểm thử Windows và quy trình đóng gói tự chứa .NET cho Windows x64. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | WPF có hai giao diện, biên tập cùng video, kiểm tra lỗi, khóa câu, tự lưu và thiết lập Gemini. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Phân tích nhiều cấp, ngữ cảnh theo mốc tiết lộ, sửa có chọn lọc, QC, SQLite và khôi phục. | Xem TEST_REPORT.md, chưa phát hành. |

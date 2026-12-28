@@ -55,6 +55,12 @@ public sealed class StudioService : IStudioService
 
     private static string SourceKey(RecognitionOptions options)
     {
+        if (options.CheckCoverage && (!string.IsNullOrWhiteSpace(options.SubtitlePath) || options.SubtitleIndex != null))
+        {
+            var text = SourceKey(options with { CheckCoverage = false });
+            var asr = SourceKey(options with { CheckCoverage = false, SubtitlePath = null, SubtitleIndex = null });
+            return Hash(new { engine = "check-coverage-v1", text, asr });
+        }
         if (!string.IsNullOrWhiteSpace(options.SubtitlePath))
         {
             var file = Identity(options.SubtitlePath);

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using VietsubStudio.Core;
 using VietsubStudio.Media;
+using VietsubStudio.Infrastructure;
 using Xunit.Abstractions;
 
 namespace VietsubStudio.Tests;
@@ -36,7 +37,9 @@ public sealed class MediaWhisperTests(ITestOutputHelper output)
         try
         {
             var watch = Stopwatch.StartNew();
-            var cues = await engine.RecognizeAsync(video, meta, options, cache.Path, null, default);
+            var studio = new StudioService(cache.Path, engine, (_, _, _) => new WorkflowTests.ScriptedProvider());
+            var project = await studio.RecognizeAsync(video, options, null, default);
+            var cues = project.Cues;
             watch.Stop();
             Assert.NotEmpty(cues);
             Assert.All(cues, c => Assert.StartsWith("whisper:", c.Origin));
@@ -48,14 +51,26 @@ public sealed class MediaWhisperTests(ITestOutputHelper output)
             int edits = Distance(reference, text);
             output.WriteLine($"ASR {watch.Elapsed.TotalSeconds:F3}s, {cues.Length} cues, CER {edits}/{reference.Length} = {edits / (double)reference.Length:P2}.");
             var reports = new Reports();
-            var resumed = await engine.RecognizeAsync(video, meta, options, cache.Path, reports, default);
-            Assert.Equal(cues, resumed);
+            var projectFolder = Assert.Single(Directory.GetDirectories(cache.Path));
+            var resumed = await engine.RecognizeAsync(video, meta, options, projectFolder, reports, default);
+            Assert.Equal(cues.Select(c => c.Chinese), resumed.Select(c => c.Chinese));
             Assert.Contains(reports.Events, e => e.Detail == "Dùng lại checkpoint");
+
+            // Exercise the real ASR -> film memory -> editing path, without sending any data to a provider.
+            var translated = await studio.TranslateAsync(project, new("fixture", true, new(0, 0, 0)), "", null, default);
+            Assert.All(translated.Cues, cue => Assert.NotEmpty(cue.Vietnamese));
+            var edited = translated.Cues[0] with { Vietnamese = "Câu đã kiểm tra.", Locked = true };
+            var saved = await studio.SaveAsync(translated with { Cues = [edited, .. translated.Cues[1..]] }, default);
+            var srt = Path.Combine(cache.Path, "test.vi.srt");
+            await studio.ExportAsync(saved, srt, new(), default);
+            Assert.Contains(edited.Vietnamese, await File.ReadAllTextAsync(srt));
+            var restored = await studio.OpenAsync(video, default);
+            Assert.Equal(saved.Cues, restored!.Cues);
         }
         finally
         {
-            string generated = Path.Combine(cache.Path, "whisper");
-            if (Directory.Exists(generated)) Directory.Delete(generated, recursive: true);
+            foreach (string generated in Directory.GetDirectories(cache.Path))
+                Directory.Delete(generated, recursive: true);
         }
     }
 

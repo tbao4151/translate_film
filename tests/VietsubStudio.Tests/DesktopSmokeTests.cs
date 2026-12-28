@@ -54,9 +54,11 @@ public sealed class DesktopSmokeTests
                         Assert.True(vm.HasVideo, vm.Status);
                         Assert.Equal(1, vm.SelectedAudio?.Index);
                         await app.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
-                        if (Environment.GetEnvironmentVariable("VSS_SCREENSHOT") is { Length: > 0 } path)
-                            Capture(window, path);
+                        var path = Environment.GetEnvironmentVariable("VSS_SCREENSHOT");
+                        if (!string.IsNullOrEmpty(path)) Capture(window, path);
                         window.Theme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await app.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                        if (!string.IsNullOrEmpty(path)) Capture(window, Path.ChangeExtension(path, "light.png"));
                         window.Theme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         vm.SubtitlePath = srt;
                         await vm.RecognizeAsync(false, "");
@@ -73,6 +75,8 @@ public sealed class DesktopSmokeTests
                         await vm.SaveAsync();
                         view.Seek.Value = 2800;
                         Assert.Equal("Hôm nay đi đâu?", view.Overlay.Text);
+                        await app.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                        if (!string.IsNullOrEmpty(path)) Capture(window, Path.ChangeExtension(path, "editor.png"));
                         if (Environment.GetEnvironmentVariable("VSS_PLAYBACK") == "1")
                         {
                             await WaitUntil(() => view.Player.HasVideo && view.Player.HasAudio);

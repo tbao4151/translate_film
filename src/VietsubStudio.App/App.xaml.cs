@@ -26,6 +26,8 @@ public partial class App : Application
         SetBrush("Page", "#10141D", "#EEF2F6");
         SetBrush("Panel", "#191F2A", "#FFFFFF");
         SetBrush("Line", "#303947", "#D6DEE8");
+        SetBrush("Text", "#F1F5FB", "#162637");
+        SetBrush("Soft", "#293342", "#E7EDF5");
         SetBrush("Muted", "#B0BED0", "#455567");
         SetBrush("Accent", "#76DAD3", "#086C67");
         SetBrush("Warn", "#FFBD74", "#915007");

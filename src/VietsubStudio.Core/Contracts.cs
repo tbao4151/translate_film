@@ -5,7 +5,7 @@ public sealed record Cue(string Id, long StartMs, long EndMs, string Chinese, st
 public sealed record Track(int Index, string Codec, string Language, string Title);
 public sealed record VideoInfo(long DurationMs, int Width, int Height, string Codec, Track[] Audio, Track[] Subtitles);
 public sealed record RecognitionOptions(int AudioIndex, string WhisperExe, string WhisperModel,
-    string? SubtitlePath = null, int? SubtitleIndex = null);
+    string? SubtitlePath = null, int? SubtitleIndex = null, bool CheckCoverage = false);
 public sealed record RenderOptions(int FontSize = 36, int MaskPercent = 0, bool Bilingual = false, bool UseGpu = false);
 public sealed record JobProgress(string Stage, int Completed, int Total, string Detail = "");
 public sealed record ApiUsage(string Model, int InputTokens, int OutputTokens, decimal EstimatedUsd, string Status);

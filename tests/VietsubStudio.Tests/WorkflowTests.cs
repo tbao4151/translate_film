@@ -147,7 +147,7 @@ public sealed class WorkflowTests : IDisposable
 
     public void Dispose() => scratch.Dispose();
 
-    private sealed class ScriptedProvider : ITextProvider
+    internal sealed class ScriptedProvider : ITextProvider
     {
         public Action<ApiUsage>? OnUsage;
         public int Analyses, Digests, FailAt;

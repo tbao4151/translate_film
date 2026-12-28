@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../VietsubStudio.Core/VietsubStudio.Core.csproj" />
     <InternalsVisibleTo Include="VietsubStudio.Tests" />
+    <InternalsVisibleTo Include="VietsubStudio.Infrastructure" />
   </ItemGroup>
 </Project>

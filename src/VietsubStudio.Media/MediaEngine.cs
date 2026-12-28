@@ -66,7 +66,7 @@ public sealed class MediaEngine
     {
         ct.ThrowIfCancellationRequested();
         video = NativeTool.LocalPath(video);
-        Cue[] cues;
+        Cue[]? cues = null;
         if (!string.IsNullOrWhiteSpace(options.SubtitlePath))
         {
             string path = NativeTool.LocalPath(options.SubtitlePath);
@@ -86,14 +86,25 @@ public sealed class MediaEngine
             if (cues.Count(c => SubtitleFile.Han().IsMatch(c.Chinese)) * 2 < cues.Length)
                 throw new InvalidDataException("Track chứa quá ít chữ Hán. Chọn nguồn khác hoặc dùng Whisper.");
         }
-        else
+        if (cues != null) SubtitleFile.Validate(cues, info.DurationMs, false);
+        if (cues == null || options.CheckCoverage)
         {
             if (!info.Audio.Any(t => t.Index == options.AudioIndex))
-                throw new InvalidDataException("Chọn luồng âm thanh tiếng Trung hoặc nhập SRT/ASS.");
-            cues = await WhisperRecognition.RunAsync(video, info.DurationMs, options, NativeTool.LocalPath(cacheDir), progress, ct)
+                throw new InvalidDataException(cues == null
+                    ? "Chọn luồng âm thanh tiếng Trung hoặc nhập SRT/ASS."
+                    : "Chọn luồng âm thanh tiếng Trung hoặc tắt kiểm tra độ đầy đủ.");
+            var speech = await WhisperRecognition.RunAsync(video, info.DurationMs, options, NativeTool.LocalPath(cacheDir), progress, ct)
                 .ConfigureAwait(false);
+            if (cues == null) cues = speech;
+            else
+            {
+                int originalCount = cues.Length;
+                cues = SourceFusion.Merge(cues, speech, info.DurationMs, ct);
+                progress?.Report(new JobProgress("Đối chiếu âm thanh", speech.Length, speech.Length,
+                    $"Bổ sung {cues.Length - originalCount} câu, {cues.Count(c => c.Issue.Length > 0)} câu cần rà soát"));
+            }
+            SubtitleFile.Validate(cues, info.DurationMs, false);
         }
-        SubtitleFile.Validate(cues, info.DurationMs, false);
         progress?.Report(new JobProgress("Đã nhận diện", cues.Length, cues.Length));
         return cues;
     }

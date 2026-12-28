@@ -51,6 +51,14 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
         ? $"Bản {p.Revision}    •    {Editor.Timeline.Cues.Length:N0} câu    •    {p.Tokens:N0} token    •    ~{p.EstimatedUsd:0.######} USD"
         : "Dự án cục bộ";
     public string Status { get => _status; private set => Set(ref _status, value); }
+    public string Hardware { get; private set; } = "Đang kiểm tra máy…";
+    public async Task InspectHardwareAsync(CancellationToken ct)
+    {
+        try { Hardware = await Infrastructure.HardwareProbe.InspectAsync(ct); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception) { Hardware = "Không đọc được cấu hình. Kiểm tra FFmpeg và driver trên máy."; }
+        Notify(nameof(Hardware));
+    }
     public int Percent => _progress is { Total: > 0 } p ? (int)(100d * p.Completed / p.Total) : 0;
     public bool Indeterminate => Busy && _progress is not { Total: > 0 };
     public string Clock
@@ -89,6 +97,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     public int FontSize { get; set; } = 36;
     public int MaskPercent { get; set; }
     public bool Bilingual { get; set; }
+    public bool CheckCoverage { get; set; }
     public bool Gpu { get; set; }
 
     public void Tick() { if (Busy) Notify(nameof(Clock)); }
@@ -200,6 +209,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
         Video = video;
         Info = info;
         SubtitlePath = "";
+        CheckCoverage = false;
         ClearConsent();
         Audio = info.Audio.Select(InputTrack.Describe).ToArray();
         Subtitles = [new(null, "Nhận diện giọng nói trên máy"), .. info.Subtitles.Select(InputTrack.Describe)];
@@ -221,7 +231,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
         if (!HasVideo) throw new InvalidOperationException("Hãy chọn phim trước.");
         var options = new RecognitionOptions(SelectedAudio?.Index ?? -1, WhisperExe.Trim(), ModelPath.Trim(),
             string.IsNullOrWhiteSpace(SubtitlePath) ? null : SubtitlePath.Trim(),
-            string.IsNullOrWhiteSpace(SubtitlePath) ? SelectedSubtitle?.Index : null);
+            string.IsNullOrWhiteSpace(SubtitlePath) ? SelectedSubtitle?.Index : null, CheckCoverage);
         var restored = await service.RecognizeAsync(Video, options, Monitor(ct), ct);
         SetProject(restored);
         Page = 2;

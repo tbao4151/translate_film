@@ -16,11 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: studio-${{ github.event.pull_request.head.sha || github.sha }}
+  group: studio-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   studio:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[whisper]')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-            choco install ffmpeg -y --no-progress
+            choco install ffmpeg-full -y --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           ffmpeg -version
@@ -42,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           $env:VSS_SCREENSHOT = Join-Path $PWD 'studio.png'
-          if ('${{ inputs.whisper }}' -eq 'true') {
+          if ('${{ inputs.whisper || github.event_name == 'push' }}' -eq 'true') {
             ./scripts/whisper-models.ps1
             ./scripts/whisper-smoke.ps1
           }
@@ -51,12 +52,13 @@ jobs:
           [xml]$report = Get-Content artifacts/results/studio.trx -Raw
           $counts = $report.TestRun.ResultSummary.Counters
           if ([int]$counts.executed -lt 1 -or [int]$counts.failed -ne 0) { throw 'No successful test run.' }
+          if ($env:VSS_WHISPER_VIDEO -and [int]$counts.executed -ne [int]$counts.total) { throw 'Missing ASR verification.' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: synthetic-workflow
           path: |
-            studio.png
+            studio*.png
             artifacts/results/studio.trx
           retention-days: 5
       - name: Verify Windows x64 publish

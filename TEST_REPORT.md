@@ -18,6 +18,8 @@ Trong PowerShell dùng Python của `.venv` và `$env:PYTHONUTF8=1`. Kiểm tra 
 
 SDK 10.0.405, runtime 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16, SQLitePCLRaw.bundle_winsqlite3 2.1.11, Microsoft.NET.Test.Sdk 18.13.0, xUnit 2.9.3, runner 3.1.5. `dotnet build -c Release -warnaserror` đạt. `dotnet list package --vulnerable --include-transitive` chưa thấy cảnh báo qua NuGet. `dotnet test -c Release --no-build` ở mốc đầu đạt 35/35 bài media và provider, 0 bỏ qua, 0 lỗi. Sau mở rộng, Windows Application Control chặn tải một số DLL chưa ký (0x800711C7), một lượt 29 đạt, 32 lỗi tải DLL, 0 bỏ qua. Lượt không phát hiện được bài nào không tính đạt. Không thay đổi chính sách hệ thống. Không gọi API Gemini thật.
 
+[Windows CI 52338276228](https://github.com/tbao4151/translate_film/actions/runs/52338276228) tại `917c63e` với FFmpeg essentials 9.1 đạt 60 bài, 0 lỗi, bỏ qua 1 bài Whisper cần trọng số. Đã mở cửa sổ WPF thật, nhập phụ đề, kiểm tra tự lưu, overlay, mở lại và xuất. Chưa bật phép đo phát hình và âm thanh MediaElement. Kiểm tra đóng gói x64 đạt. Ảnh UI phát hiện lỗi tương phản chữ trên nền tối.
+
 ### Báo cáo cũ
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.

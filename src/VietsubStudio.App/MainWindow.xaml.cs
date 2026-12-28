@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _autosave = new() { Interval = TimeSpan.FromSeconds(1.2) };
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _light, _closed, _closing;
+    private readonly CancellationTokenSource _lifetime = new();
 
     public MainWindow(IStudioService service, bool restoreKey = true)
     {
@@ -35,6 +36,8 @@ public partial class MainWindow : Window
         };
         _clock.Tick += (_, _) => _vm.Tick();
         _clock.Start();
+        Loaded += async (_, _) => await _vm.InspectHardwareAsync(_lifetime.Token);
+        Closed += (_, _) => { _lifetime.Cancel(); _lifetime.Dispose(); };
         try { if (restoreKey) ApiKey.Password = service.LoadKey(); }
         catch (Exception ex) { _vm.ReportError(ex); }
     }

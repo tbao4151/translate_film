@@ -7,17 +7,21 @@
     <SolidColorBrush x:Key="Page" Color="#10141D"/>
     <SolidColorBrush x:Key="Panel" Color="#191F2A"/>
     <SolidColorBrush x:Key="Line" Color="#303947"/>
+    <SolidColorBrush x:Key="Text" Color="#F1F5FB"/>
+    <SolidColorBrush x:Key="Soft" Color="#293342"/>
     <SolidColorBrush x:Key="Muted" Color="#B0BED0"/>
     <SolidColorBrush x:Key="Accent" Color="#76DAD3"/>
     <SolidColorBrush x:Key="Warn" Color="#FFBD74"/>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Background" Value="{DynamicResource Panel}"/>
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="20"/>
     </Style>
     <Style x:Key="Title" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontSize" Value="18"/>
       <Setter Property="Margin" Value="0,0,0,10"/>
@@ -28,28 +32,41 @@
       <Setter Property="Margin" Value="0,10,0,6"/>
       <Setter Property="FontSize" Value="13"/>
     </Style>
-    <Style x:Key="Action" TargetType="Button">
-      <Setter Property="Padding" Value="16,8"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Background" Value="#67DCCE"/>
-      <Setter Property="Foreground" Value="#072421"/>
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="Background" Value="{DynamicResource Soft}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Surface" CornerRadius="6" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border x:Name="Surface" CornerRadius="6" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"
+                  TextElement.Foreground="{TemplateBinding Foreground}"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#8BE9DF"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".75"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".48"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Soft}"/>
+                <Setter TargetName="Surface" Property="Opacity" Value=".58"/>
+                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Tool" TargetType="Button">
-      <Setter Property="Padding" Value="9,5"/>
+    <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Padding" Value="16,7"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Background" Value="#67DCCE"/>
+      <Setter Property="Foreground" Value="#072421"/>
+    </Style>
+    <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Padding" Value="8,4"/>
       <Setter Property="Margin" Value="0,0,5,5"/>
       <Setter Property="FontSize" Value="13"/>
     </Style>

@@ -3,10 +3,10 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:local="clr-namespace:VietsubStudio.App"
   Title="Vietsub Studio" Width="1280" Height="850" MinWidth="990" MinHeight="650"
-  WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
+  WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}" Foreground="{DynamicResource Text}"
   Closing="ClosingWindow" PreviewKeyDown="OnShortcut" FontSize="14"
   UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-  <Grid>
+  <Grid Background="{DynamicResource Page}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition/>
@@ -26,14 +26,16 @@
       </DockPanel>
     </Border>
 
-    <TabControl Grid.Row="1" Margin="18,8,18,12" SelectedIndex="{Binding Page, Mode=TwoWay}"
+    <TabControl x:Name="WorkspaceTabs" Grid.Row="1" Margin="18,8,18,12" SelectedIndex="{Binding Page, Mode=TwoWay}" Foreground="{DynamicResource Text}"
         Background="Transparent" Padding="0,12,0,0" BorderThickness="0" IsEnabled="{Binding Idle}">
       <TabControl.Resources>
         <Style TargetType="TabItem">
+          <Setter Property="Foreground" Value="{DynamicResource Text}"/>
           <Setter Property="Template">
             <Setter.Value>
               <ControlTemplate TargetType="TabItem">
-                <Border x:Name="Tab" Padding="16,10" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent">
+                <Border x:Name="Tab" Padding="16,10" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent"
+                    TextElement.Foreground="{DynamicResource Text}">
                   <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
                 </Border>
                 <ControlTemplate.Triggers>
@@ -45,7 +47,7 @@
                   <Trigger Property="IsMouseOver" Value="True">
                     <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Panel}"/>
                   </Trigger>
-                  <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+                  <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate>
             </Setter.Value>
@@ -59,7 +61,7 @@
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Chọn video…" Style="{StaticResource Action}" Click="OpenVideo" VerticalAlignment="Center"/>
                 <StackPanel Margin="0,0,14,0">
-                  <TextBlock Text="{Binding FileName}" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="ProjectTitle" Text="{Binding FileName}" Foreground="{DynamicResource Text}" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                   <TextBlock Text="{Binding Metadata}" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
                 </StackPanel>
               </DockPanel>
@@ -68,7 +70,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Border Style="{StaticResource Card}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource Title}">01   Lời thoại tiếng Trung</TextBlock>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">01   </Run>Lời thoại tiếng Trung</TextBlock>
                   <TextBlock Style="{StaticResource Caption}">Nguồn chính</TextBlock>
                   <ComboBox ItemsSource="{Binding Subtitles}" SelectedItem="{Binding SelectedSubtitle}" DisplayMemberPath="Label" IsEnabled="{Binding HasVideo}"/>
                   <TextBlock Style="{StaticResource Caption}">Luồng âm thanh cho Whisper</TextBlock>
@@ -93,13 +95,15 @@
                       </DockPanel>
                     </StackPanel>
                   </Expander>
-                  <TextBlock Style="{StaticResource Caption}">Kiểm tra đúng luồng tiếng Trung. Track nhúng có thể chỉ chứa một phần lời thoại.</TextBlock>
+                  <CheckBox IsChecked="{Binding CheckCoverage}" Margin="0,12,0,0">
+                    <TextBlock TextWrapping="Wrap">Dùng Whisper bổ sung lời thoại thiếu trong tệp hoặc track đã chọn</TextBlock>
+                  </CheckBox>
                 </StackPanel>
               </Border>
               <Border Grid.Column="2" Style="{StaticResource Card}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource Title}">02   Phương thức xử lý</TextBlock>
-                  <TextBlock TextWrapping="Wrap">Nhận diện trên máy. Dịch bằng Gemini chỉ khi bạn cho phép gửi văn bản. Phim và âm thanh được giữ trên máy.</TextBlock>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">02   </Run>Phương thức xử lý</TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Text}">Ứng dụng nhận diện lời thoại trên máy. Gemini chỉ nhận văn bản khi bạn cho phép. Video và âm thanh luôn ở trên máy.</TextBlock>
                   <TextBlock Style="{StaticResource Caption}" Margin="0,18,0,6">Chất lượng dịch</TextBlock>
                   <ComboBox SelectedIndex="{Binding QualityIndex}">
                     <ComboBoxItem>Nhanh</ComboBoxItem>
@@ -212,6 +216,8 @@
       <TabItem Header="Nhật ký">
         <Border Style="{StaticResource Card}">
           <DockPanel>
+            <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Cấu hình xử lý trên máy</TextBlock>
+            <TextBlock Text="{Binding Hardware}" DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="0,0,0,18"/>
             <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Hoạt động gần đây trong phiên</TextBlock>
             <ListBox ItemsSource="{Binding Log}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemTemplate>
