@@ -66,6 +66,41 @@ public sealed class WorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task ScenePreviewPersistsOnlyAfterApprovalAndRespectsEvidenceAndLocks()
+    {
+        var service = Service();
+        var original = await Start();
+        var draft = await service.TranslateAsync(original, Standard, "", null, default);
+        Assert.Single(draft.Scenes);
+        var evidence = draft.Facts[1];
+        var locked = draft.Cues[2] with { Vietnamese = "Giữ nguyên", Locked = true };
+        var reviewed = await service.SaveAsync(draft with
+        {
+            Cues = [draft.Cues[0], draft.Cues[1] with { Vietnamese = "Bản cũ" }, locked],
+            Confirmed = [evidence]
+        }, default);
+        Assert.Equal(evidence, Assert.Single(reviewed.Confirmed));
+        provider.Inputs.Clear();
+        var preview = await service.PreviewAsync(reviewed, Standard with { Model = "new" }, "", null,
+            default, reviewed.Cues.Select(c => c.Id).ToArray());
+        Assert.Equal(locked, preview.Cues[2]);
+        Assert.Equal("Xin chào!", preview.Cues[1].Vietnamese);
+        using var early = JsonDocument.Parse(provider.Inputs.First());
+        using var later = JsonDocument.Parse(provider.Inputs.Last());
+        Assert.Equal(0, early.RootElement.GetProperty("context").GetProperty("verified").GetArrayLength());
+        Assert.Equal(1, later.RootElement.GetProperty("context").GetProperty("verified").GetArrayLength());
+        var unchanged = (await service.OpenAsync(Video, default))!;
+        Assert.Equal(reviewed.Revision, unchanged.Revision);
+        Assert.Equal("Bản cũ", unchanged.Cues[1].Vietnamese);
+        var saved = await service.SaveAsync(preview, default);
+        Assert.Equal("Xin chào!", saved.Cues[1].Vietnamese);
+        var retimed = await service.SaveAsync(saved with { Cues = [saved.Cues[0], locked] }, default);
+        Assert.Empty(retimed.Scenes);
+        Assert.Empty(retimed.Confirmed);
+        Assert.Empty(retimed.Summary);
+    }
+
+    [Fact]
     public async Task NetworkFailureCommitsOnlyCompletedGroupsAndReusesAnalysis()
     {
         var project = await Start();

@@ -12,6 +12,12 @@
     <SolidColorBrush x:Key="Muted" Color="#B0BED0"/>
     <SolidColorBrush x:Key="Accent" Color="#76DAD3"/>
     <SolidColorBrush x:Key="Warn" Color="#FFBD74"/>
+    <DataTemplate x:Key="MemoryRow">
+      <StackPanel Margin="3,5">
+        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" FontSize="13"/>
+        <TextBlock Text="{Binding Detail}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+      </StackPanel>
+    </DataTemplate>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Background" Value="{DynamicResource Panel}"/>

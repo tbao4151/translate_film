@@ -28,17 +28,36 @@ internal sealed class GenerationBudget
     public ApiUsage Begin(string model, int requestBytes, int outputLimit)
     {
         if (attempts >= limits.MaxRequests)
-            throw new InvalidOperationException("Đã hết số lượt gọi Gemini cho lần xử lý này.");
+            throw new InvalidOperationException("Đã hết số lượt gọi API cho lần xử lý này.");
         var reservation = Estimate(requestBytes, outputLimit);
         if (estimatedUsd + reservation > limits.MaxUsd)
-            throw new InvalidOperationException("Ngân sách còn lại không đủ cho ước tính của yêu cầu Gemini tiếp theo.");
+            throw new InvalidOperationException("Ngân sách còn lại không đủ cho ước tính của yêu cầu API tiếp theo.");
         attempts++;
         return new(model, 0, 0, reservation, "usage-unknown");
     }
 
     public void Complete(ApiUsage usage) => estimatedUsd += usage.EstimatedUsd;
 
-    public ApiUsage Measure(JsonElement root, ApiUsage reservation)
+    public ApiUsage MeasureCompatible(JsonElement root, ApiUsage reservation)
+    {
+        if (!root.TryGetProperty("usage", out var usage) || usage.ValueKind == JsonValueKind.Null)
+            return reservation;
+        if (!usage.TryGetProperty("prompt_tokens", out var prompt) ||
+            !usage.TryGetProperty("completion_tokens", out var completion))
+            return reservation;
+        if (!prompt.TryGetInt32(out int input) || !completion.TryGetInt32(out int output) || input < 0 || output < 0)
+            throw new InvalidDataException("Báo cáo token API không hợp lệ.");
+        // completion_tokens already includes reasoning. Never add completion_tokens_details again.
+        if (input == 0 || output == 0)
+            return reservation with { InputTokens = input, OutputTokens = output };
+        var estimate = Estimate(input, output);
+        if (usage.TryGetProperty("cost", out var reported) && reported.ValueKind == JsonValueKind.Number
+            && reported.TryGetDecimal(out decimal cost))
+            estimate = Math.Max(estimate, cost);
+        return new(reservation.Model, input, output, estimate, "ok");
+    }
+
+    public ApiUsage MeasureGemini(JsonElement root, ApiUsage reservation)
     {
         // Unary generateContent billing differs for blocked prompts and non-STOP completions.
         // https://ai.google.dev/gemini-api/docs/billing#am-i-charged-for-failed-requests

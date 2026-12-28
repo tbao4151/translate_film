@@ -154,8 +154,17 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
                 cost += decimal.Parse(records.GetString(2), CultureInfo.InvariantCulture);
             }
         if (key != null) Touch();
-        return new(video, info, cues.ToArray(), revision, notes, summary, tokens, cost);
+        return new(video, info, cues.ToArray(), revision, notes, summary, tokens, cost)
+        {
+            Scenes = Memory<Scene>("scenes"),
+            Facts = Memory<Fact>("facts"),
+            Confirmed = Memory<Fact>("confirmed")
+        };
     }
+
+    private T[] Memory<T>(string kind) =>
+        Scalar("SELECT payload FROM FilmMemory WHERE source=$p0 AND kind=$p1", source, kind) is string json
+            ? JsonSerializer.Deserialize<T[]>(json) ?? throw new InvalidDataException("Bộ nhớ phim bị hỏng.") : [];
 
     private void Touch() => Execute("UPDATE Projects SET opened=(SELECT MAX(opened)+1 FROM Projects) WHERE source=$p0", source);
 
@@ -220,7 +229,13 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
         var changes = saved.Cues.Where(c => !byId.TryGetValue(c.Id, out var next)
             || c != next with { Issue = c.Issue }).ToArray();
         var added = byId.Keys.Except(current.Keys).ToArray();
-        if (changes.Length == 0 && added.Length == 0 && edit.Notes == saved.Notes) return saved;
+        bool timelineChanged = added.Length > 0 || changes.Any(c => !byId.TryGetValue(c.Id, out var next)
+            || next.StartMs != c.StartMs || next.EndMs != c.EndMs || next.Chinese != c.Chinese);
+        var confirmed = edit.Confirmed.Where(f => byId.ContainsKey(f.EvidenceId)).ToArray();
+        if (confirmed.Any(f => !saved.Facts.Contains(f) && !saved.Confirmed.Contains(f)))
+            throw new InvalidOperationException("Không thể xác nhận thông tin thiếu bằng chứng.");
+        if (changes.Length == 0 && added.Length == 0 && edit.Notes == saved.Notes &&
+            confirmed.SequenceEqual(saved.Confirmed)) return saved;
         if ((long)Scalar("SELECT COUNT(*) FROM Revisions WHERE source=$p0 AND kind='edit'", source)! == 0)
             Backup();
         Atomic(() =>
@@ -236,7 +251,13 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
                 if (cue != saved.Cues.ElementAtOrDefault(i)) Put(cue, i);
             }
             Execute("UPDATE Projects SET notes=$p0 WHERE source=$p1", edit.Notes, source);
-            Advance("edit", JsonSerializer.Serialize(new { previous = changes, added, saved.Notes }));
+            if (timelineChanged)
+            {
+                Execute("DELETE FROM FilmMemory WHERE source=$p0 AND kind IN ('scenes','facts')", source);
+                Execute("UPDATE Projects SET summary='' WHERE source=$p0", source);
+            }
+            Execute("INSERT OR REPLACE INTO FilmMemory VALUES($p0,'confirmed',$p1)", source, JsonSerializer.Serialize(confirmed));
+            Advance("edit", JsonSerializer.Serialize(new { previous = changes, added, saved.Notes, saved.Confirmed }));
         });
         return Open()!;
     }

@@ -20,6 +20,8 @@ SDK 10.0.405, runtime 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16, SQLitePCLRaw.
 
 [Windows CI 52338276228](https://github.com/tbao4151/translate_film/actions/runs/52338276228) tại `917c63e` với FFmpeg essentials 9.1 đạt 60 bài, 0 lỗi, bỏ qua 1 bài Whisper cần trọng số. Đã mở cửa sổ WPF thật, nhập phụ đề, kiểm tra tự lưu, overlay, mở lại và xuất. Chưa bật phép đo phát hình và âm thanh MediaElement. Kiểm tra đóng gói x64 đạt. Ảnh UI phát hiện lỗi tương phản chữ trên nền tối.
 
+Tại `799e8ef`, [CI Windows thông thường](https://github.com/tbao4151/translate_film/actions/runs/52339592232) đạt 71, 0 lỗi, bỏ qua 1 Whisper. [CI có mẫu thật](https://github.com/tbao4151/translate_film/actions/runs/52339583619) đạt **72/72**, 0 lỗi, 0 bỏ qua. Cả hai build Release, chạy WPF, kiểm tra đóng gói. Mẫu AISHELL-1 dài 13 giây không có phụ đề, nhận diện qua StudioService và bộ lọc Whisper thực, kiểm tra cache, SQLite, dịch mô phỏng, sửa khóa câu và xuất SRT. Ghi nhận 3 cue, 23,373 giây, CER 10/38 khi giữ nguyên giản thể và phồn thể. Không phải đo chất lượng phim. Đã kiểm tra ảnh chụp hai giao diện màu và trang biên tập.
+
 ### Báo cáo cũ
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.

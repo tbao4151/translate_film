@@ -29,8 +29,10 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     private int _page;
 
     public event Action? NotesChanged;
+    public event Action? ProviderChanged;
     public event Action? VideoChanged;
     public EditorViewModel Editor { get; } = new();
+    public FilmViewModel Film { get; } = new();
     public ObservableCollection<string> Log { get; } = [];
     public Project? Project { get; private set; }
     public VideoInfo? Info { get; private set; }
@@ -83,6 +85,25 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     public string ModelPath { get => _modelPath; set => Set(ref _modelPath, value); }
     public string Notes { get => _notes; set { if (Set(ref _notes, value)) NotesChanged?.Invoke(); } }
     public string[] Models { get; private set; } = [];
+    private ProviderKind _provider;
+    public ProviderKind[] Providers { get; } = Enum.GetValues<ProviderKind>();
+    public bool IsGemini => Provider == ProviderKind.Gemini;
+    public string ConsentLabel => Provider == ProviderKind.OpenRouter
+        ? "Cho phép gửi lời thoại, ghi chú và bản dịch tới OpenRouter và dịch vụ xử lý mô hình trong lần dịch này."
+        : $"Cho phép gửi lời thoại, ghi chú và bản dịch của phim đang mở tới {Provider} trong lần dịch này.";
+    public ProviderKind Provider
+    {
+        get => _provider;
+        set
+        {
+            if (!Set(ref _provider, value)) return;
+            ClearConsent();
+            Models = [];
+            Model = AnalysisModel = ReviewModel = InputRate = OutputRate = UsdLimit = "";
+            ProviderChanged?.Invoke();
+            Notify("");
+        }
+    }
     public string Model { get => _model; set { if (Set(ref _model, value)) ClearConsent(); } }
     public string AnalysisModel { get => _analysisModel; set { if (Set(ref _analysisModel, value)) ClearConsent(); } }
     public string ReviewModel { get => _reviewModel; set { if (Set(ref _reviewModel, value)) ClearConsent(); } }
@@ -138,6 +159,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
             }
             var next = Project with { Notes = Notes, Cues = cues };
             Project = await service.SaveAsync(next, CancellationToken.None);
+            Film.Refresh(Project);
             _saved = cues;
             Notify(nameof(Stats));
             Notify(nameof(Summary));
@@ -193,6 +215,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     private void SetProject(Project? project)
     {
         Project = project;
+        Film.Refresh(project);
         Editor.Load(project);
         _saved = Editor.Timeline.Cues;
         _notes = project?.Notes ?? "";
@@ -242,6 +265,50 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     public Task TranslateAsync(string key, string[]? ids = null) =>
         RunAsync("Đang chuẩn bị dịch…", ct => TranslateCoreAsync(key, ids, ct));
 
+    public Task ConfirmFactAsync(FactItem item) => RunAsync("Đang lưu thông tin đã kiểm tra…", async ct =>
+    {
+        if (Project is not { } project) return;
+        Fact[] confirmed = item.Confirmed
+            ? project.Confirmed.Where(f => f != item.Data).ToArray()
+            : [.. project.Confirmed, item.Data];
+        Project = await service.SaveAsync(project with { Confirmed = confirmed }, ct);
+        Film.Refresh(Project);
+        Notify(nameof(Stats));
+        Report(item.Confirmed ? "Đã bỏ xác nhận." : "Đã xác nhận. Lượt dịch tiếp theo sẽ dùng thông tin từ mốc này.");
+    });
+
+    public Task PreviewSceneAsync(string key, SceneItem scene, Func<string[], bool> approve) =>
+        RunAsync("Đang dịch thử cảnh đã chọn…", async ct =>
+        {
+            if (Project is not { } project || !Film.Scenes.Contains(scene))
+                throw new InvalidOperationException("Cảnh đã thay đổi. Hãy kiểm tra lại dữ liệu phim.");
+            var settings = TranslationSettings(key);
+            var ids = project.Cues[scene.First..(scene.Last + 1)]
+                .Where(c => !c.Locked && !string.IsNullOrWhiteSpace(c.Chinese)).Select(c => c.Id).ToArray();
+            if (ids.Length == 0) throw new InvalidOperationException("Cảnh không có câu nguồn chưa khóa.");
+            try
+            {
+                var draft = await service.PreviewAsync(project, settings, key, Monitor(ct), ct, ids);
+                var changes = draft.Cues.Select((cue, index) => (cue, index))
+                    .Where(x => x.cue.Vietnamese != project.Cues[x.index].Vietnamese)
+                    .Select(x => $"{x.index + 1}. {x.cue.Chinese}\n{project.Cues[x.index].Vietnamese}\n→ {x.cue.Vietnamese}")
+                    .ToArray();
+                ct.ThrowIfCancellationRequested();
+                if (changes.Length == 0 || !approve(changes))
+                {
+                    Project = project with { Tokens = draft.Tokens, EstimatedUsd = draft.EstimatedUsd };
+                    Notify(nameof(Stats));
+                    Report(changes.Length == 0 ? "Không có đề xuất mới." : "Đã giữ bản đang biên tập.");
+                    return;
+                }
+                SetProject(await service.SaveAsync(draft, ct));
+                Editor.Select(scene.First);
+                Page = 2;
+                Report($"Đã áp dụng {changes.Length} thay đổi. Câu khóa được giữ nguyên.");
+            }
+            finally { Consent = false; }
+        });
+
     private async Task TranslateCoreAsync(string key, string[]? ids, CancellationToken ct)
     {
         if (Project is null) throw new InvalidOperationException("Hãy nhận diện hoặc nhập phụ đề trước.");
@@ -264,26 +331,26 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
 
     internal TranslationOptions TranslationSettings(string key)
     {
-        if (!Consent) throw new InvalidOperationException("Mở Gemini và đồng ý gửi văn bản cho lần dịch này.");
+        if (!Consent) throw new InvalidOperationException("Mở Dịch vụ AI và đồng ý gửi văn bản cho lần dịch này.");
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(Model))
-            throw new InvalidOperationException("Cần khóa API và mô hình dịch trong trang Gemini.");
+            throw new InvalidOperationException("Cần khóa API và mô hình dịch trong trang Dịch vụ AI.");
         if (!int.TryParse(Requests, out int requests) || requests < 1)
             throw new InvalidOperationException("Giới hạn số yêu cầu không hợp lệ.");
         static decimal Amount(string text) => decimal.TryParse(text.Trim().Replace(',', '.'),
             NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) && value > 0
             ? value : throw new InvalidOperationException("Nhập đơn giá và ngân sách lớn hơn 0 hoặc xác nhận gói miễn phí.");
-        var budget = ConfirmedFree ? new ApiBudget(0, 0, 0, requests)
+        var budget = IsGemini && ConfirmedFree ? new ApiBudget(0, 0, 0, requests)
             : new ApiBudget(Amount(InputRate), Amount(OutputRate), Amount(UsdLimit), requests);
         return new(Model.Trim(), Consent, budget, (Quality)QualityIndex,
             string.IsNullOrWhiteSpace(AnalysisModel) ? null : AnalysisModel.Trim(),
-            string.IsNullOrWhiteSpace(ReviewModel) ? null : ReviewModel.Trim());
+            string.IsNullOrWhiteSpace(ReviewModel) ? null : ReviewModel.Trim(), Provider);
     }
 
-    public Task GetModelsAsync(string key) => RunAsync("Đang kết nối Gemini…", async ct =>
+    public Task GetModelsAsync(string key) => RunAsync($"Đang kết nối {Provider}…", async ct =>
     {
-        Models = await service.ListModelsAsync(key, ct);
+        Models = await service.ListModelsAsync(key, ct, Provider);
         Notify(nameof(Models));
-        Report($"Kết nối thành công. Tìm được {Models.Length} mô hình hỗ trợ tạo nội dung.");
+        Report($"Kết nối thành công. Tìm được {Models.Length} mô hình. Kiểm tra hỗ trợ JSON trước khi dùng.");
     });
 
     public Task ExportAsync(string path) => RunAsync("Đang xuất kết quả…", async ct =>

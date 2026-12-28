@@ -50,6 +50,12 @@ public sealed class DesktopSmokeTests
                     try
                     {
                         var vm = Assert.IsType<StudioViewModel>(window.DataContext);
+                        window.ApiKey.Password = Guid.NewGuid().ToString("N");
+                        vm.Consent = true;
+                        window.ProviderPicker.SelectedIndex = 1;
+                        Assert.Empty(window.ApiKey.Password);
+                        Assert.False(vm.Consent);
+                        window.ProviderPicker.SelectedIndex = 0;
                         await vm.OpenAsync(video);
                         Assert.True(vm.HasVideo, vm.Status);
                         Assert.Equal(1, vm.SelectedAudio?.Index);

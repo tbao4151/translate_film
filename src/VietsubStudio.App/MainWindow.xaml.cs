@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -24,6 +25,12 @@ public partial class MainWindow : Window
         _vm = new(service);
         DataContext = _vm;
         ApiKey.PasswordChanged += (_, _) => _vm.ClearConsent();
+        _vm.ProviderChanged += () =>
+        {
+            ApiKey.Clear();
+            try { if (_vm.IsGemini && restoreKey) ApiKey.Password = service.LoadKey(); }
+            catch (Exception ex) { _vm.ReportError(ex); }
+        };
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _vm.VideoChanged += Desk.ResetMedia;
@@ -122,6 +129,7 @@ public partial class MainWindow : Window
 
     private void SaveKey(object sender, RoutedEventArgs e)
     {
+        if (!_vm.IsGemini) return;
         try
         {
             if (string.IsNullOrWhiteSpace(ApiKey.Password)) throw new InvalidOperationException("Hãy nhập khóa trước.");
@@ -133,6 +141,7 @@ public partial class MainWindow : Window
 
     private void ClearKey(object sender, RoutedEventArgs e)
     {
+        if (!_vm.IsGemini) return;
         if (MessageBox.Show(this, "Xóa khóa Gemini đã lưu trên máy?", "Xóa khóa", MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
@@ -177,6 +186,25 @@ public partial class MainWindow : Window
         if (MessageBox.Show(this, $"Dịch lại câu {_vm.Editor.Timeline.Index + 1} và thay bản Việt hiện tại?",
                 "Dịch lại một câu", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             await _vm.TranslateAsync(ApiKey.Password, [cue.Id]);
+    }
+
+    private async void ConfirmFact(object sender, RoutedEventArgs e)
+    {
+        if (_vm.Film.Fact is { } item) await _vm.ConfirmFactAsync(item);
+    }
+
+    private void OpenEvidence(object sender, RoutedEventArgs e)
+    {
+        int? index = ((Button)sender).Tag is "fact" ? _vm.Film.Fact?.Index : _vm.Film.Scene?.First;
+        if (index == null) return;
+        _vm.Page = 2;
+        _ = Dispatcher.InvokeAsync(() => Desk.GoToCue(index.Value), DispatcherPriority.Loaded);
+    }
+
+    private async void PreviewScene(object sender, RoutedEventArgs e)
+    {
+        if (_vm.Film.Scene is { } scene && CheckTranslation())
+            await _vm.PreviewSceneAsync(ApiKey.Password, scene, changes => EditDialog.Preview(this, changes));
     }
 
     private async void Export(object sender, RoutedEventArgs e)

@@ -217,6 +217,13 @@ public partial class EditorView : UserControl
         SelectCue(active, false);
     }
 
+    public void GoToCue(int index)
+    {
+        Editor.Query = "";
+        Editor.IssuesOnly = false;
+        SelectCue(index, true);
+    }
+
     public void MoveNext()
     {
         if (Editor.Rows.FirstOrDefault(row => row.Index > Editor.Timeline.Index) is { } row) SelectCue(row.Index, true);

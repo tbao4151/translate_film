@@ -2,7 +2,7 @@
 
 ## Bản phát triển Windows .NET
 
-Chạy song song với Python 2.1.0 RC1. Không cần Python, pip, Ollama hoặc tải phim lên mạng để nhận diện, biên tập và xuất. Dịch tự động của bản này cần Gemini. Chưa phát hành 3.0. Xem [kiến trúc](ARCHITECTURE.md), [quyền riêng tư](SECURITY.md), [báo cáo kiểm thử](TEST_REPORT.md) và [lộ trình](ROADMAP.md).
+Chạy song song với Python 2.1.0 RC1. Không cần Python, pip, Ollama hoặc tải phim lên mạng để nhận diện, biên tập và xuất. Dịch tự động cần khóa của một dịch vụ văn bản đã chọn. Chưa phát hành 3.0. Xem [kiến trúc](ARCHITECTURE.md), [quyền riêng tư](SECURITY.md), [báo cáo kiểm thử](TEST_REPORT.md) và [lộ trình](ROADMAP.md).
 
 ### Chạy từ mã nguồn
 
@@ -25,10 +25,12 @@ Nhập SRT/ASS hoặc track văn bản không cần tải model. Nhận diện g
 
 1. **Mở video** MP4, MKV, MOV, AVI, WEBM hoặc TS cục bộ. Chọn đúng luồng tiếng Trung ở **Nguồn phim**. Không có chữ Trung thì giữ lựa chọn nhận diện giọng nói. Nếu chọn cả tệp và track, SRT/ASS ngoài được ưu tiên. Tệp nhập cần UTF-8, đúng thời lượng và không chồng lấn. Tùy chọn **Dùng Whisper bổ sung lời thoại thiếu** chạy nhận diện trên toàn bộ luồng tiếng, thêm câu vào khoảng trống và gắn cảnh báo tại chỗ bất đồng. Không tự thay lời trong tệp. Đây là một bản nguồn riêng. **Nhật ký** cho biết RAM, ổ tạm, GPU NVIDIA khi đọc được, bộ lọc và encoder có trong FFmpeg.
 2. Bấm **Nhận diện hoặc nhập phụ đề** để làm việc trên máy. Mở **Bộ nhớ phim** để thêm ghi chú và các cặp thuật ngữ như `中文=Tiếng Việt` trước khi dịch. Mở lại cùng video để xem bản lưu gần nhất. Chọn lại đúng nguồn để tiếp tục nhận diện dở.
-3. Trong **Gemini**, nhập khóa, tải danh sách model hỗ trợ tạo nội dung, chọn model dịch, tùy chọn model phân tích và hiệu đính riêng. Chỉ lưu khóa nếu muốn dùng lại trên tài khoản Windows này. Chọn hạn mức số lượt cho mỗi lần chạy, nhập giá USD mỗi triệu token đầu vào và đầu ra cao nhất trong các model đã chọn cùng trần USD, hoặc xác nhận tài khoản miễn phí sau khi tự kiểm tra. Đây là dự toán, không đảm bảo hóa đơn. Retry cũng tính lượt. Xác nhận gửi **văn bản** trong từng lượt. Chọn **Dịch các câu trống** hoặc **Nhận diện và dịch**.
+3. Trong **Dịch vụ AI**, chọn Gemini, OpenRouter hoặc OpenAI rồi nhập khóa. Tải danh sách model và chọn model dịch hỗ trợ JSON Schema, tùy chọn model phân tích và hiệu đính riêng. Chỉ Gemini cho lưu khóa bằng Windows. Chọn hạn mức số lượt cho mỗi lần chạy, nhập giá USD mỗi triệu token đầu vào và đầu ra cao nhất trong các model đã chọn cùng trần USD. Riêng Gemini cho xác nhận tài khoản miễn phí sau khi tự kiểm tra. Đây là dự toán, không đảm bảo hóa đơn. Retry cũng tính lượt. Xác nhận gửi **văn bản** trong từng lượt. Chọn **Dịch các câu trống** hoặc **Nhận diện và dịch**. Đổi dịch vụ sẽ xóa lựa chọn model, đơn giá, nội dung ô khóa và đồng ý trước đó.
 4. Fast phân tích và dịch theo cảnh. Balanced thêm hiệu đính nhóm có rủi ro theo từ khóa, độ dài và cảnh báo. Professional thêm đề xuất sửa tiếng Trung, hiệu đính và rà tính nhất quán theo ngữ cảnh. Chưa có benchmark chứng minh chế độ nào dịch tốt hơn. Nếu hết lượt hoặc mất mạng, mở lại, kiểm tra ngân sách rồi tiếp tục dịch các câu trống. Các nhóm đã lưu được giữ lại.
 5. **Biên tập** để tua, lặp đoạn, chỉnh tốc độ, sửa chữ và mốc, thêm, xóa, tách, gộp, tìm và xem trước thay thế, khóa câu hoặc dịch lại dòng chọn. Ctrl+S lưu, Ctrl+Enter chuyển tiếp. Tự lưu sau khoảng 1,2 giây, hoàn tác/làm lại tối đa 50 thao tác trong phiên. Xem trước bằng MediaElement phụ thuộc codec Windows và phát track mặc định. Ưu tiên MP4 H.264/AAC. Kiểm tra lại dự án nếu chuyển sang tệp video khác.
 6. **Xuất kết quả** ra tên tệp mới. SRT, ASS, MP4 gắn chữ hoặc MKV có track ASS, tùy chọn song ngữ. Phải nhập đủ lời Việt. MP4 dùng AAC, tùy chọn NVENC hoặc x264 dự phòng, cỡ chữ 18–64, dải đen đáy 0–40% mặc định tắt. MKV giữ luồng hình và âm thanh. Không có inpainting.
+
+Trong **Bộ nhớ phim → Nhân vật và sự kiện**, chọn một quan sát rồi bấm **Đến câu** để đối chiếu nguồn. Xác nhận hoặc bỏ xác nhận cho những lần dịch sau từ mốc có bằng chứng. Phần trăm do AI tự đánh giá. **Cảnh → Dịch thử và xem trước** cần xác nhận dịch vụ và ngân sách trước. So sánh lời cũ và mới, chỉ ghi thay đổi khi bấm Áp dụng. Từ chối vẫn có thể tốn phí API. Câu khóa luôn được giữ nguyên. Đổi timeline làm ẩn phân tích cũ đến khi chạy phân tích trong lượt dịch kế tiếp.
 
 Chưa tích hợp OCR, YouTube, cloud ASR hoặc TTS vào bản .NET. Xem phần Python cho OCR và công cụ cũ. Không nhập trực tiếp DB hoặc checkpoint giữa hai phiên bản.
 
@@ -323,6 +325,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Xác nhận thông tin nhân vật theo mốc, xem trước thay đổi theo cảnh, chọn Gemini, OpenAI hoặc OpenRouter với khóa và ngân sách riêng. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Bổ sung kiểm tra độ phủ lời thoại bằng ASR, chẩn đoán phần cứng, sửa tương phản tab và tiêu đề, thêm phép thử nhận diện thật qua .NET. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Thêm kiểm thử Windows và quy trình đóng gói tự chứa .NET cho Windows x64. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | WPF có hai giao diện, biên tập cùng video, kiểm tra lỗi, khóa câu, tự lưu và thiết lập Gemini. | Xem TEST_REPORT.md, chưa phát hành. |

@@ -16,7 +16,15 @@ public sealed class StudioService : IStudioService
 
     public StudioService() : this(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VietsubStudio", "projects-net"),
-        new MediaEngine(), (key, settings, usage) => new GeminiProvider(key, settings.TextConsent, settings.Budget, usage)) { }
+        new MediaEngine(), (key, settings, usage) => settings.Provider switch
+        {
+            ProviderKind.Gemini => new GeminiProvider(key, settings.TextConsent, settings.Budget, usage),
+            ProviderKind.OpenRouter => new CompatibleProvider(new("https://openrouter.ai/api/v1/"), key,
+                settings.TextConsent, settings.Budget, usage),
+            ProviderKind.OpenAI => new CompatibleProvider(new("https://api.openai.com/v1/"), key,
+                settings.TextConsent, settings.Budget, usage),
+            _ => throw new ArgumentException("Nhà cung cấp không được hỗ trợ.")
+        }) { }
 
     public StudioService(string root, MediaEngine media,
         Func<string, TranslationOptions, Action<ApiUsage>, ITextProvider> createProvider)
@@ -33,10 +41,11 @@ public sealed class StudioService : IStudioService
         else KeyStore.Save(key);
     }
 
-    public async Task<string[]> ListModelsAsync(string key, CancellationToken ct)
+    public async Task<string[]> ListModelsAsync(string key, CancellationToken ct, ProviderKind provider = ProviderKind.Gemini)
     {
-        using var gemini = new GeminiProvider(key, false, new(0, 0, 0), _ => { });
-        return await gemini.ListModelsAsync(ct).ConfigureAwait(false);
+        var client = createProvider(key, new("", false, new(0, 0, 0), Provider: provider), _ => { });
+        using var lifetime = client as IDisposable;
+        return await client.ListModelsAsync(ct).ConfigureAwait(false);
     }
 
     public Task<VideoInfo> ProbeAsync(string video, CancellationToken ct) => media.ProbeAsync(video, ct);
@@ -138,16 +147,26 @@ public sealed class StudioService : IStudioService
 
     public Task<Project> TranslateAsync(Project project, TranslationOptions options, string apiKey,
         IProgress<JobProgress>? progress, CancellationToken ct, string[]? ids = null) =>
-        Run(project.Video, "translate", async (db, _) =>
+        TranslateCoreAsync(project, options, apiKey, progress, ct, ids, false);
+
+    public Task<Project> PreviewAsync(Project project, TranslationOptions options, string apiKey,
+        IProgress<JobProgress>? progress, CancellationToken ct, string[] ids) =>
+        TranslateCoreAsync(project, options, apiKey, progress, ct, ids, true);
+
+    private Task<Project> TranslateCoreAsync(Project project, TranslationOptions options, string apiKey,
+        IProgress<JobProgress>? progress, CancellationToken ct, string[]? ids, bool preview) =>
+        Run(project.Video, preview ? "preview" : "translate", async (db, _) =>
         {
-            if (!options.TextConsent) throw new InvalidOperationException("Chưa cho phép gửi văn bản tới Gemini.");
+            if (!options.TextConsent) throw new InvalidOperationException("Chưa cho phép gửi văn bản tới nhà cung cấp.");
             var saved = db.Require(project);
-            db.Backup();
+            if (!preview) db.Backup();
             var provider = createProvider(apiKey, options, db.RecordUsage);
             using var lifetime = provider as IDisposable;
-            var translator = new FilmTranslator(provider, db);
+            var draft = preview ? new PreviewMemory(db) : null;
+            var translator = new FilmTranslator(provider, (IFilmMemory?)draft ?? db);
             await translator.TranslateAsync(saved, options, progress, ct, ids).ConfigureAwait(false);
-            return db.Open()!;
+            var latest = db.Open()!;
+            return draft == null ? latest : latest with { Cues = draft.ApplyTo(latest.Cues) };
         }, ct);
 
     public Task ExportAsync(Project project, string destination, RenderOptions options, CancellationToken ct) =>

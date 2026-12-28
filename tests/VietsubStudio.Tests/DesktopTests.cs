@@ -113,6 +113,23 @@ public class DesktopTests
     }
 
     [Fact]
+    public void ChangingProviderClearsConsentPriceAndModelSelection()
+    {
+        var vm = new StudioViewModel(null!) { Model = "fixture", Consent = true, ConfirmedFree = true, UsdLimit = "1" };
+        vm.Provider = ProviderKind.OpenRouter;
+        Assert.Empty(vm.UsdLimit);
+        Assert.Empty(vm.Model);
+        Assert.False(vm.ConfirmedFree);
+        Assert.False(vm.Consent);
+        vm.Model = "fixture/test";
+        vm.Consent = true;
+        vm.ConfirmedFree = true;
+        Assert.Throws<InvalidOperationException>(() => vm.TranslationSettings("sample"));
+        vm.UsdLimit = vm.InputRate = vm.OutputRate = "1";
+        Assert.Equal(ProviderKind.OpenRouter, vm.TranslationSettings("sample").Provider);
+    }
+
+    [Fact]
     public void GeminiRequiresConsentAndExplicitCostSelection()
     {
         var vm = new StudioViewModel(null!) { Model = "example" };

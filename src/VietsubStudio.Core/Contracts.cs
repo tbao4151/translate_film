@@ -13,27 +13,36 @@ public sealed record ApiBudget(decimal InputUsdPerMillion, decimal OutputUsdPerM
 
 public interface ITextProvider
 {
+    string CacheIdentity => GetType().FullName!;
     Task<string[]> ListModelsAsync(CancellationToken ct);
     Task<string> GenerateAsync(string model, string instruction, string jsonInput, string jsonSchema, CancellationToken ct);
 }
 
 public enum Quality { Fast, Balanced, Professional }
+public enum ProviderKind { Gemini, OpenRouter, OpenAI }
 public sealed record TranslationOptions(string Model, bool TextConsent, ApiBudget Budget, Quality Quality = Quality.Balanced,
-    string? AnalysisModel = null, string? ReviewModel = null);
+    string? AnalysisModel = null, string? ReviewModel = null, ProviderKind Provider = ProviderKind.Gemini);
 
 public sealed record Project(string Video, VideoInfo Info, Cue[] Cues, long Revision, string Notes = "", string Summary = "",
-    long Tokens = 0, decimal EstimatedUsd = 0);
+    long Tokens = 0, decimal EstimatedUsd = 0)
+{
+    public Scene[] Scenes { get; init; } = [];
+    public Fact[] Facts { get; init; } = [];
+    public Fact[] Confirmed { get; init; } = [];
+}
 
 public interface IStudioService
 {
     string LoadKey();
     void SaveKey(string key);
-    Task<string[]> ListModelsAsync(string key, CancellationToken ct);
+    Task<string[]> ListModelsAsync(string key, CancellationToken ct, ProviderKind provider = ProviderKind.Gemini);
     Task<VideoInfo> ProbeAsync(string video, CancellationToken ct);
     Task<Project?> OpenAsync(string video, CancellationToken ct);
     Task<Project> RecognizeAsync(string video, RecognitionOptions options, IProgress<JobProgress>? progress, CancellationToken ct);
     Task<Project> TranslateAsync(Project project, TranslationOptions options, string apiKey,
         IProgress<JobProgress>? progress, CancellationToken ct, string[]? ids = null);
+    Task<Project> PreviewAsync(Project project, TranslationOptions options, string apiKey,
+        IProgress<JobProgress>? progress, CancellationToken ct, string[] ids);
     Task<Project> SaveAsync(Project project, CancellationToken ct);
     Task ExportAsync(Project project, string destination, RenderOptions options, CancellationToken ct);
 }

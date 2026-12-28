@@ -59,7 +59,7 @@ internal sealed class StructuredTask(ITextProvider provider, IFilmMemory memory)
         string instruction = Load("guard") + "\n" + Load(stage);
         string input = JsonSerializer.Serialize(payload, Json);
         string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new[] { provider.GetType().FullName, model, instruction, schema, input })));
+            new[] { provider.CacheIdentity, model, instruction, schema, input })));
         T Read(string json)
         {
             var result = JsonSerializer.Deserialize<T>(json, Json);

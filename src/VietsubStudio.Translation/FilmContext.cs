@@ -11,10 +11,12 @@ internal sealed class FilmContext
     private readonly List<Fact> facts = [];
     private readonly Dictionary<string, int> position;
     private readonly Cue[] source;
+    private readonly Fact[] confirmed;
 
-    public FilmContext(Cue[] source)
+    public FilmContext(Cue[] source, Fact[] confirmed)
     {
         this.source = source;
+        this.confirmed = confirmed;
         position = source.Select((c, i) => (c.Id, i)).ToDictionary(x => x.Id, x => x.i);
     }
 
@@ -124,7 +126,7 @@ internal sealed class FilmContext
 
     public IEnumerable<(int Start, int End)> Batches()
     {
-        var changes = facts.Select(f => position[f.EvidenceId]).ToHashSet();
+        var changes = facts.Concat(confirmed).Select(f => position[f.EvidenceId]).ToHashSet();
         foreach (var scene in scenes)
         {
             int first = position[scene.FirstId];
@@ -155,10 +157,14 @@ internal sealed class FilmContext
             recentScenes = scenes.Where(s => position[s.LastId] < first).TakeLast(2),
             tone = position[scene.LastId] == end ? scene.Tone : null,
             active,
+            verified = confirmed.Where(f => position[f.EvidenceId] <= first)
+                .GroupBy(f => (f.Kind, f.Subject, f.Target))
+                .Select(g => g.MaxBy(f => position[f.EvidenceId]))
+                .OrderByDescending(f => position[f!.EvidenceId]).Take(32),
             confirmed = prior.Where(c => c.Locked).TakeLast(6).Select(c => new { c.Chinese, c.Vietnamese }),
             before = prior.TakeLast(4).Select(c => new { c.Chinese, c.Vietnamese }),
             after = work.Skip(end + 1).TakeWhile(c => position[c.Id] <= position[scene.LastId] &&
-                !facts.Any(f => f.EvidenceId == c.Id)).Take(2).Select(c => c.Chinese),
+                !facts.Concat(confirmed).Any(f => f.EvidenceId == c.Id)).Take(2).Select(c => c.Chinese),
             fixedLines = range.Where(c => c.Locked).Select(c => new { c.Id, c.Chinese, c.Vietnamese })
         };
     }

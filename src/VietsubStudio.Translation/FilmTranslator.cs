@@ -18,7 +18,7 @@ public sealed class FilmTranslator(ITextProvider provider, IFilmMemory memory)
         int total = work.Count(Selected);
         if (total == 0) throw new InvalidOperationException("Không có câu cần dịch. Kiểm tra nguồn và khóa câu.");
         var task = new StructuredTask(provider, memory);
-        var context = new FilmContext(work);
+        var context = new FilmContext(work, project.Confirmed);
         var analysis = await context.BuildAsync(task, options.AnalysisModel ?? options.Model,
             project.Notes, progress, ct).ConfigureAwait(false);
         memory.StoreAnalysis(analysis);

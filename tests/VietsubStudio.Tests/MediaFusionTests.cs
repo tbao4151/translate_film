@@ -93,6 +93,38 @@ public sealed class MediaFusionTests
     }
 
     [Fact]
+    public async Task RealSilentTrackLeavesEmbeddedSubtitleAloneAndCachesSilence()
+    {
+        using var folder = new ScratchDirectory();
+        string video = Path.Combine(folder.Path, "quiet.mkv");
+        string path = Path.Combine(folder.Path, "zh.srt");
+        string model = Path.Combine(folder.Path, "unused.bin");
+        await File.WriteAllTextAsync(path, "1\n00:00:00,100 --> 00:00:01,000\n你好\n");
+        // A silent PCM chunk must be rejected before the model can be opened.
+        await File.WriteAllTextAsync(model, "invalid model");
+        await NativeTool.FfmpegAsync(["-f", "lavfi", "-i", "color=s=64x64:r=5:d=2",
+            "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono:d=2", "-i", path,
+            "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "libx264", "-c:a", "pcm_s16le",
+            "-c:s", "srt", video], default);
+        var engine = new MediaEngine();
+        var info = await engine.ProbeAsync(video, default);
+        var options = new RecognitionOptions(1, "", model, SubtitleIndex: 2, CheckCoverage: true);
+        string cache = Path.Combine(folder.Path, "whisper");
+        try
+        {
+            var result = await engine.RecognizeAsync(video, info, options, folder.Path, null, default);
+            Assert.Equal("track:2", Assert.Single(result).Origin);
+            Assert.Equal("你好", result[0].Chinese);
+            Assert.Empty(result[0].Issue);
+            Assert.Single(Directory.GetFiles(cache, "*.json", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task CoverageIsOptInAndRequiresTheSelectedAudioStream()
     {
         using var folder = new ScratchDirectory();

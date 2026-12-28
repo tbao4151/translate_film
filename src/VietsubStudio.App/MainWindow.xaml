@@ -70,7 +70,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Border Style="{StaticResource Card}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">01   </Run>Lời thoại tiếng Trung</TextBlock>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">01&#x2002;</Run>Lời thoại tiếng Trung</TextBlock>
                   <TextBlock Style="{StaticResource Caption}">Nguồn chính</TextBlock>
                   <ComboBox ItemsSource="{Binding Subtitles}" SelectedItem="{Binding SelectedSubtitle}" DisplayMemberPath="Label" IsEnabled="{Binding HasVideo}"/>
                   <TextBlock Style="{StaticResource Caption}">Luồng âm thanh cho Whisper</TextBlock>
@@ -102,15 +102,15 @@
               </Border>
               <Border Grid.Column="2" Style="{StaticResource Card}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">02   </Run>Phương thức xử lý</TextBlock>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Text}">Ứng dụng nhận diện lời thoại trên máy. Gemini chỉ nhận văn bản khi bạn cho phép. Video và âm thanh luôn ở trên máy.</TextBlock>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">02&#x2002;</Run>Phương thức xử lý</TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Text}">Nhận diện trên máy. Chỉ gửi văn bản cho dịch vụ AI khi bạn cho phép. Video và âm thanh luôn ở trên máy.</TextBlock>
                   <TextBlock Style="{StaticResource Caption}" Margin="0,18,0,6">Chất lượng dịch</TextBlock>
                   <ComboBox SelectedIndex="{Binding QualityIndex}">
                     <ComboBoxItem>Nhanh</ComboBoxItem>
                     <ComboBoxItem>Cân bằng</ComboBoxItem>
                     <ComboBoxItem>Chuyên nghiệp</ComboBoxItem>
                   </ComboBox>
-                  <Button Content="Thiết lập Gemini và ngân sách" HorizontalAlignment="Left" Click="GoGemini" Margin="0,12,0,18"/>
+                  <Button Content="Chọn dịch vụ AI và ngân sách" HorizontalAlignment="Left" Click="GoGemini" Margin="0,12,0,18"/>
                   <Button Content="Nhận diện hoặc nhập phụ đề" Style="{StaticResource Action}" HorizontalAlignment="Stretch"
                     Click="Recognize" IsEnabled="{Binding HasVideo}"/>
                   <WrapPanel Margin="0,9,0,0">
@@ -125,28 +125,29 @@
         </ScrollViewer>
       </TabItem>
 
-      <TabItem Header="Gemini">
+      <TabItem Header="Dịch vụ AI">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <Border Style="{StaticResource Card}">
               <StackPanel>
-                <TextBlock Style="{StaticResource Title}">Kết nối Gemini API</TextBlock>
+                <TextBlock Style="{StaticResource Title}">Nhà cung cấp văn bản</TextBlock>
+                <ComboBox x:Name="ProviderPicker" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider}" AutomationProperties.Name="Dịch vụ AI"/>
                 <TextBlock Style="{StaticResource Caption}">Khóa API riêng</TextBlock>
                 <PasswordBox x:Name="ApiKey" MaxLength="1024"/>
                 <WrapPanel Margin="0,8,0,0">
                   <Button Style="{StaticResource Tool}" Content="Tải danh sách mô hình" Click="ListModels"/>
-                  <Button Style="{StaticResource Tool}" Content="Lưu khóa" Click="SaveKey"/>
-                  <Button Style="{StaticResource Tool}" Content="Xóa khóa" Click="ClearKey"/>
+                  <Button Style="{StaticResource Tool}" Content="Lưu khóa" Click="SaveKey" IsEnabled="{Binding IsGemini}"/>
+                  <Button Style="{StaticResource Tool}" Content="Xóa khóa" Click="ClearKey" IsEnabled="{Binding IsGemini}"/>
                 </WrapPanel>
-                <TextBlock Style="{StaticResource Caption}">Lưu khóa bằng tài khoản Windows hiện tại. Nếu không lưu, khóa nhập chỉ dùng trong phiên này.</TextBlock>
+                <TextBlock Style="{StaticResource Caption}">Chỉ Gemini cho phép lưu khóa bằng tài khoản Windows. Khóa dịch vụ khác được xóa khỏi ô nhập khi đổi dịch vụ.</TextBlock>
                 <TextBlock Style="{StaticResource Caption}">Mô hình dịch</TextBlock>
                 <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock Style="{StaticResource Caption}">Phân tích phim • để trống để dùng mô hình dịch</TextBlock>
                 <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding AnalysisModel, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock Style="{StaticResource Caption}">Hiệu đính • để trống để dùng mô hình dịch</TextBlock>
                 <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding ReviewModel, UpdateSourceTrigger=PropertyChanged}"/>
-                <TextBlock Style="{StaticResource Caption}">Danh sách lọc theo khả năng tạo nội dung. Cần kiểm tra thực tế để xác nhận hỗ trợ JSON.</TextBlock>
+                <TextBlock Style="{StaticResource Caption}">Chọn model hỗ trợ sinh văn bản theo JSON Schema. Có tên trong danh sách chưa đảm bảo tương thích.</TextBlock>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}" Grid.Column="2">
@@ -171,12 +172,12 @@
                     <TextBox Text="{Binding Requests, UpdateSourceTrigger=PropertyChanged}"/>
                   </StackPanel>
                 </UniformGrid>
-                <CheckBox IsChecked="{Binding ConfirmedFree}" Margin="0,16,0,0">
+                <CheckBox IsChecked="{Binding ConfirmedFree}" Margin="0,16,0,0" Visibility="{Binding IsGemini, Converter={StaticResource VisibleIf}}">
                   <TextBlock TextWrapping="Wrap">Tôi đã kiểm tra gói miễn phí cho mọi mô hình đã chọn và đồng ý bỏ giới hạn USD.</TextBlock>
                 </CheckBox>
                 <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Warn}">Ứng dụng chỉ ước tính chi phí. Kiểm tra giá, hạn mức và cài đặt thanh toán tại nhà cung cấp.</TextBlock>
                 <CheckBox IsChecked="{Binding Consent}" Margin="0,12,0,0">
-                  <TextBlock TextWrapping="Wrap">Cho phép gửi lời thoại, ghi chú và bản dịch của phim đang mở tới Gemini trong lần dịch tiếp theo.</TextBlock>
+                  <TextBlock TextWrapping="Wrap" Text="{Binding ConsentLabel}"/>
                 </CheckBox>
                 <WrapPanel Margin="0,18,0,0">
                   <Button Style="{StaticResource Action}" Content="Dịch các câu trống" Click="Translate" IsEnabled="{Binding HasProject}" Margin="0,0,8,4"/>
@@ -207,7 +208,29 @@
             <DockPanel>
               <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Gợi ý từ phân tích phim</TextBlock>
               <TextBlock Style="{StaticResource Caption}" DockPanel.Dock="Top">Kiểm tra lại suy luận của mô hình trước khi áp dụng.</TextBlock>
-              <TextBox Text="{Binding Summary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+              <TabControl Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}">
+                <TabItem Header="Phim">
+                  <TextBox Text="{Binding Summary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+                </TabItem>
+                <TabItem Header="Cảnh">
+                  <DockPanel DataContext="{Binding Film}">
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                      <Button Content="Đến cảnh" Style="{StaticResource Tool}" Click="OpenEvidence"/>
+                      <Button Content="Dịch thử và xem trước" Style="{StaticResource Tool}" Click="PreviewScene"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding Scenes}" SelectedItem="{Binding Scene}" ItemTemplate="{StaticResource MemoryRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                  </DockPanel>
+                </TabItem>
+                <TabItem Header="Nhân vật và sự kiện">
+                  <DockPanel DataContext="{Binding Film}">
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                      <Button Content="Đến câu" Tag="fact" Style="{StaticResource Tool}" Click="OpenEvidence"/>
+                      <Button Content="{Binding Confirmation}" Style="{StaticResource Tool}" Click="ConfirmFact"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding Facts}" SelectedItem="{Binding Fact}" ItemTemplate="{StaticResource MemoryRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                  </DockPanel>
+                </TabItem>
+              </TabControl>
             </DockPanel>
           </Border>
         </Grid>
