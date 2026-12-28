@@ -1,0 +1,22 @@
+{
+  "version": "dialogue-v1",
+  "date_local": "2026-12-29",
+  "input_sha256_sorted_json_utf8_python_defaults": "19b06151eb08d6049a220070df8f4f036bf2703497d8ba37b392ef86082b2b48",
+  "engine_base": "e4b787a",
+  "model": "facebook/nllb-200-distilled-600M",
+  "device": "cpu",
+  "omp_num_threads": 4,
+  "runs": 1,
+  "scenarios": 10,
+  "lines": 40,
+  "lines_matching_synthetic_times": 40,
+  "han_flags": 0,
+  "reviewed": 0,
+  "error_lines": null,
+  "mean_naturalness": null,
+  "load_seconds": 12.543,
+  "translation_and_write_seconds": 46.691,
+  "model_process_observed_peak_working_set_bytes": 3086540800,
+  "gpu_memory_bytes": null,
+  "cloud_calls": 0
+}

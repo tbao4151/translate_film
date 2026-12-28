@@ -1,0 +1,112 @@
+[
+  {
+    "id": "rain",
+    "genre": "Ngôn tình công sở",
+    "context": "加班结束，女助理在公司门口遇见撑着伞的周总。",
+    "lines": [
+      {"zh": "周总，您怎么还没走？", "vi": "Giám đốc Chu, sao anh chưa về ạ?", "check": "Giữ họ Chu, chức vụ và giọng lễ phép của trợ lý."},
+      {"zh": "说好了，下了班就叫我阿远。", "vi": "Đã hẹn tan làm thì gọi anh là A Viễn mà.", "check": "Nhận ra A Viễn là cách gọi thân mật của chính người vừa được gọi bằng chức vụ."},
+      {"zh": "那……阿远，你等了我多久？", "vi": "Thế… A Viễn, anh đợi em lâu chưa?", "check": "Chuyển sang anh và em sau lời nhắc, giữ chút ngập ngừng."},
+      {"zh": "不久，才错过了三班车。", "vi": "Chưa lâu, mới lỡ có ba chuyến xe thôi.", "check": "Giữ con số ba và ý trêu nhẹ khi nói ngược."}
+    ]
+  },
+  {
+    "id": "seal",
+    "genre": "Cung đình",
+    "context": "皇帝召女官进殿，案上放着两道诏书。",
+    "lines": [
+      {"zh": "这两道诏书，哪一道是你拟的？", "vi": "Trong hai đạo chiếu này, đạo nào do ngươi soạn?", "check": "Phân biệt soạn chiếu với ban chiếu và giữ vai trên của hoàng đế."},
+      {"zh": "回陛下，臣只拟了第一道。", "vi": "Bẩm bệ hạ, thần chỉ soạn đạo thứ nhất.", "check": "Nữ quan xưng thần đúng chức phận, giữ ý chỉ một đạo."},
+      {"zh": "可第二道上也有你的印。", "vi": "Vậy sao đạo thứ hai cũng có ấn của ngươi?", "check": "Giữ giọng chất vấn và chỉ đúng ấn của nữ quan."},
+      {"zh": "印是臣的，盖印的人却不是臣。", "vi": "Ấn là của thần, nhưng người đóng ấn không phải thần.", "check": "Phủ định hành động đóng ấn, vẫn thừa nhận quyền sở hữu."}
+    ]
+  },
+  {
+    "id": "jade",
+    "genre": "Tu tiên",
+    "context": "小师弟把裂开的玉简交给师姐。",
+    "lines": [
+      {"zh": "师姐，这玉简还能用几次？", "vi": "Sư tỷ, ngọc giản này còn dùng được mấy lần?", "check": "Giữ thuật ngữ ngọc giản và cách gọi người cùng môn phái."},
+      {"zh": "照你这么灌灵力，一次都用不了。", "vi": "Đệ cứ dồn linh lực như thế thì một lần cũng chẳng dùng được.", "check": "Sư tỷ gọi người nam nhập môn sau là đệ, phủ định cả một lần."},
+      {"zh": "可师父说要用足三成。", "vi": "Nhưng sư phụ dặn phải dùng đủ ba phần mà.", "check": "Ba phần là ba phần mười lượng linh lực, không phải ba lần thi triển."},
+      {"zh": "他说的是三成剑意，不是三成灵力。", "vi": "Sư phụ nói ba phần kiếm ý, đâu phải ba phần linh lực.", "check": "Người được nhắc là sư phụ, phân biệt kiếm ý và linh lực."}
+    ]
+  },
+  {
+    "id": "lantern",
+    "genre": "Trọng sinh",
+    "context": "少女在出嫁前夜惊醒，看见姐姐正给她梳头。",
+    "lines": [
+      {"zh": "姐，今天是初七还是初八？", "vi": "Chị ơi, hôm nay mùng bảy hay mùng tám?", "check": "Cô em hỏi ngày âm lịch, giữ đúng thứ tự hai ngày."},
+      {"zh": "初七呀，明天才是你出嫁的日子。", "vi": "Mùng bảy. Mai em mới về nhà chồng mà.", "check": "Lễ cưới của em diễn ra ngày mai."},
+      {"zh": "上辈子，你就是今晚去放河灯的。", "vi": "Kiếp trước, chính đêm nay chị đi thả hoa đăng.", "check": "Đến đây mới hé lộ ký ức kiếp trước, người thả đèn là chị."},
+      {"zh": "这回，换我陪你去。", "vi": "Lần này để em đi cùng chị.", "check": "Vẫn là cô em đang nói, giữ ý thay đổi lựa chọn cũ."}
+    ]
+  },
+  {
+    "id": "ferry",
+    "genre": "Sinh tồn mạt thế",
+    "context": "洪水淹了城区，男队长和船员在码头清点人数。",
+    "lines": [
+      {"zh": "船上还能坐六个人。", "vi": "Thuyền còn sáu chỗ.", "check": "Sáu là số chỗ còn trống, không phải sức chứa cả thuyền."},
+      {"zh": "岸上七个，算上我。", "vi": "Tính cả tôi thì trên bờ có bảy người.", "check": "Người nói đã được tính trong bảy người."},
+      {"zh": "你们先走，我没说我要上船。", "vi": "Mọi người đi trước đi. Tôi có bảo tôi sẽ lên thuyền đâu.", "check": "Người nói tiếp lời và phủ định điều mình đã nói, không ra lệnh cho cả nhóm ở lại."},
+      {"zh": "队长，我把船开回来接你。", "vi": "Đội trưởng, tôi sẽ quay thuyền lại đón anh.", "check": "Thuyền viên hứa quay lại đón đội trưởng, tránh đảo vai."}
+    ]
+  },
+  {
+    "id": "clock",
+    "genre": "Trinh thám hình sự",
+    "context": "女警向便利店店主核实监控录像上的时间。",
+    "lines": [
+      {"zh": "录像上是晚上九点零五分，对吗？", "vi": "Trên camera là 9 giờ 05 tối, đúng chứ?", "check": "Đọc đủ phút lẻ và phân biệt giờ hiển thị với giờ thực."},
+      {"zh": "对，可店里的钟快了十分钟。", "vi": "Đúng, nhưng đồng hồ trong tiệm chạy nhanh mười phút.", "check": "Đồng hồ chạy nhanh, tránh dịch ngược thành chậm."},
+      {"zh": "我问的是监控，不是墙上那只钟。", "vi": "Tôi hỏi giờ trên camera, đâu có hỏi cái đồng hồ treo tường.", "check": "Nữ cảnh sát đang phân biệt hai thiết bị."},
+      {"zh": "那就没错。监控的时间我昨晚才校过。", "vi": "Thế thì đúng rồi. Tối qua tôi vừa chỉnh giờ camera.", "check": "Không tự trừ mười phút khỏi mốc trên camera."}
+    ]
+  },
+  {
+    "id": "report",
+    "genre": "Gia đình và học đường",
+    "context": "放学后，儿子把成绩单递给来接他的妈妈。",
+    "lines": [
+      {"zh": "妈，先说好，你不许笑。", "vi": "Mẹ hứa trước là không được cười nhé.", "check": "Thể hiện giọng con trai nài nỉ mẹ."},
+      {"zh": "数学又没及格？", "vi": "Toán lại dưới trung bình à?", "check": "Đây là câu hỏi phỏng đoán, chưa xác nhận kết quả."},
+      {"zh": "我考了九十八，扣的两分是因为……", "vi": "Con được 98 điểm. Hai điểm bị trừ là vì…", "check": "Giữ hai số và ngắt câu trước nguyên nhân."},
+      {"zh": "我把自己的名字写成你的了。", "vi": "Con viết nhầm tên mẹ vào chỗ tên con.", "check": "Cậu bé nói tiếp câu trước, giữ đúng chiều nhầm lẫn."}
+    ]
+  },
+  {
+    "id": "echo",
+    "genre": "Khoa học viễn tưởng",
+    "context": "飞船进入木星轨道，女舰长和年轻的通信员正尝试联系地面站。",
+    "lines": [
+      {"zh": "地面站，能听到我吗？", "vi": "Trạm mặt đất, nghe rõ tôi không?", "check": "Đây là lời gọi qua vô tuyến của nữ hạm trưởng."},
+      {"zh": "舰长，这不是地面站的回复。", "vi": "Hạm trưởng, đây không phải tín hiệu trả lời từ trạm mặt đất.", "check": "Người trên tàu đang báo cho hạm trưởng, giữ phủ định về nguồn tín hiệu."},
+      {"zh": "可那明明是我的声音。", "vi": "Nhưng rõ ràng đó là giọng tôi mà.", "check": "Người nhận ra giọng mình là hạm trưởng."},
+      {"zh": "是您的声音，但发送时间是六小时后。", "vi": "Đúng là giọng chị, nhưng sáu tiếng nữa tín hiệu này mới được gửi.", "check": "Giữ nghịch lý thời gian ở tương lai và cách xưng hô kính trọng."}
+    ]
+  },
+  {
+    "id": "inn",
+    "genre": "Kiếm hiệp cải trang",
+    "context": "客栈里，年轻掌柜拦住一位戴斗笠的女客。",
+    "lines": [
+      {"zh": "客官，楼上那间房已经有人了。", "vi": "Khách quan, phòng trên gác đã có người rồi.", "check": "Lúc đầu chủ quán coi khách là người lạ."},
+      {"zh": "连我也不让进？你小时候可没这么凶。", "vi": "Cả ta cũng không được vào sao? Hồi nhỏ ngươi đâu có dữ thế.", "check": "Khách tỏ ra quen biết nhưng chưa nói rõ thân phận."},
+      {"zh": "师父？您不是说三年后才回来吗？", "vi": "Sư phụ? Người bảo ba năm nữa mới về cơ mà?", "check": "Chỉ chuyển sang kính xưng sư phụ khi chủ quán nhận ra khách."},
+      {"zh": "傻徒弟，今天正好三年。", "vi": "Đồ đệ ngốc, hôm nay vừa tròn ba năm đấy.", "check": "Người thầy đáp với giọng trìu mến, xác nhận đã đủ ba năm."}
+    ]
+  },
+  {
+    "id": "peach",
+    "genre": "Hoạt hình hài giả tưởng",
+    "context": "小狐狸第一次进城，在桃子摊前停下。摊上按市斤计价。",
+    "lines": [
+      {"zh": "老板，这桃子怎么卖？", "vi": "Ông chủ ơi, đào bán thế nào ạ?", "check": "Cáo con hỏi giá, chưa biết ai sẽ trả lời."},
+      {"zh": "一斤三个铜板，先把你的尾巴拿下去。", "vi": "Nửa ký ba đồng xu. Nhấc cái đuôi ra trước đã.", "check": "Một cân theo đơn vị thông dụng ở Trung Quốc là nửa ký. Giữ giọng cáu kỉnh của chiếc cân."},
+      {"zh": "咦，刚才是秤在说话？", "vi": "Ủa, vừa rồi cái cân nói đấy à?", "check": "Giữ sự ngạc nhiên khi cáo con nhận ra vật biết nói."},
+      {"zh": "不然呢？桃子又没长嘴。", "vi": "Chứ còn ai nữa? Đào làm gì có miệng!", "check": "Chiếc cân đáp lại bằng câu hỏi tu từ, giữ nét hài hước."}
+    ]
+  }
+]

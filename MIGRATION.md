@@ -10,6 +10,8 @@
 
 ## Mở lại và sao lưu
 
+Trong bản .NET, **Nhật ký → Lịch sử bản lưu** chỉ liệt kê các lần ghi của nguồn đang mở. Chọn bản cần so sánh, xem trước rồi bấm **Áp dụng** nếu phù hợp. Thao tác thêm một bản lưu mới. Nếu phát hiện thay đổi câu đã khóa, ứng dụng từ chối phục hồi. Nhật ký này không nhập lịch sử của Python.
+
 - Python tiếp tục chạy bằng `run.bat`. Dự án .NET nằm trong `%LOCALAPPDATA%\VietsubStudio\projects-net\<mã video>`. Không dùng chung checkpoint, model, cài đặt, key hay SQLite với Python.
 - Chọn lại cùng đường dẫn video để mở bản gần nhất. Dùng lại đúng tệp hoặc track và tùy chọn kiểm tra độ phủ để trở về bản nguồn tương ứng. Đổi kích thước, đường dẫn hoặc thời gian sửa video tạo nhận dạng mới. Không tự di chuyển cache cũ sang nhận dạng mới.
 - Nhấn Ctrl+S, đợi hoàn tất và đóng ứng dụng trước khi sao lưu **toàn bộ** thư mục dự án. Không chỉ chép một tệp đang mở khi SQLite có WAL. `previous.sqlite` là bản sao gần nhất trước một số thao tác, không thay thế bản sao lưu độc lập. Giữ nguyên cả bản chính và bản sao khi kiểm tra lỗi.

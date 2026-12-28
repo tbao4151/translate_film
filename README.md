@@ -6,6 +6,8 @@ Chạy song song với Python 2.1.0 RC1. Không cần Python, pip, Ollama hoặc
 
 Đã có phụ đề Việt trong bản Python thì xem [nhập bản đã biên tập](MIGRATION.md). Xem [kết quả đối chiếu nhận diện](BENCHMARK.md) và [lịch sử thay đổi](CHANGELOG.md).
 
+Để thử dịch và kiểm tra xưng hô, xem [10 tình huống đối thoại tự soạn và cách tạo clip thử](BENCHMARK.md#chạy-thử-và-chấm-độc-lập). Mẫu gồm 40 câu có gợi ý soát nghĩa. Công cụ đo dùng Python riêng, không cần cài khi chạy ứng dụng .NET.
+
 ![Biên tập trên Windows với video thử, lời Trung, lời Việt và mốc thời gian](screenshots/08-studio-bien-tap.png)
 
 Ảnh chụp WPF với dữ liệu tổng hợp. Xem trang chọn nguồn ở [chế độ tối](screenshots/06-studio.png) và [chế độ sáng](screenshots/07-studio-sang.png).
@@ -341,6 +343,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Thêm bộ đánh giá 10 tình huống, 40 câu, kiểm tra lệch mốc và lưu số đo NLLB CPU. Ghi kết quả kiểm thử Windows và bộ cài. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Sửa lỗi ghi đồng thời vào nhật ký khi chạy tác vụ ngoài luồng giao diện WPF. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Giữ mốc tua khi bắt đầu phát, thử lại một lần nếu đồng hồ trình phát quay về đầu phim. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Thêm kiểm tra cài đặt, khởi động, gỡ cài đặt và bảo toàn tệp dự án thử trên Windows CI. | Xem TEST_REPORT.md, chưa phát hành. |

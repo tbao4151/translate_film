@@ -2,6 +2,8 @@
 
 ## Đang phát triển · Windows .NET 10
 
+- Thêm 10 tình huống nguyên tác với 40 câu để đối chiếu bản dịch, công cụ chấm theo ID và mốc đo NLLB CPU. Điểm ngữ nghĩa còn chờ kiểm duyệt.
+
 - Kiểm tra cài, mở và gỡ trên Windows CI. Thêm xử lý khi MediaElement quay về đầu phim ở lần phát đầu tiên sau khi tua.
 
 - Xem trước và khôi phục bản lưu trong Nhật ký, kiểm tra đúng phim và nguồn trước khi lưu, dịch hoặc xuất. Giữ xác nhận khi hoàn tác xóa câu có bằng chứng.

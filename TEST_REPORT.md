@@ -1,5 +1,19 @@
 # Báo cáo kiểm thử Vietsub Studio
 
+## Kết quả gần nhất của ứng dụng Windows · fef7802
+
+Đã đọc TRX và nhật ký trên hai máy ảo Windows. Lượt đầy đủ cũng qua kiểm tra cài đặt, khởi động và đóng ứng dụng, gỡ và giữ tệp đánh dấu dự án. Nhật ký còn cảnh báo về môi trường Node của các action checkout và upload-artifact. Chưa ký bản thử nghiệm hoặc hợp nhất nhánh.
+
+- [Lượt đầy đủ trên Windows](https://github.com/tbao4151/translate_film/actions/runs/52344088012) ghi nhận **117 đạt, 0 lỗi, 0 bỏ qua** trong TRX. Chạy cùng lệnh Release và môi trường CI như mốc 6295bae bên dưới, có hai script tải mẫu công khai và model. Nhận diện thật mất 24,134 giây cho mẫu 13 giây, cho 3 câu, CER 10/38. Máy ảo này dùng xem trước khung hình FFmpeg.
+- [Lượt PR](https://github.com/tbao4151/translate_film/actions/runs/52344099120) chạy **116 đạt, 0 lỗi, 1 bỏ qua** (Whisper). Riêng máy ảo này mở được MediaElement với cả luồng hình và tiếng. TRX ghi nhận sau tua 2,8 giây và bấm phát, thanh thời gian vượt 3,1 giây trong dưới 2 giây. Âm thanh đã tắt. Ảnh chụp ngay sau tua còn hiển thị khung đầu nên chưa chứng minh từng khung đã đồng bộ khi tạm dừng. Cả hai lượt đều qua ca lỗi mạng trước đó. Đây chưa phải kiểm thử tải kéo dài.
+- Đóng gói x64 cục bộ bằng SDK 10.0.405 và ISCC 7.1.1 thành công. Windows build 26300 chặn Start-Process trước khi mở cửa sổ, Code Integrity 3077 đối với EXE chưa ký. Bộ cài trên máy phát triển chưa được chạy tại đây. Không thay đổi chính sách máy. Cần chữ ký được hệ thống tin cậy và nghiệm thu trực tiếp trước khi phát hành.
+
+## Kiểm thử đối thoại nguyên tác · 29/12/2026
+
+Windows, Python 3.12.9, FFmpeg 9.1, môi trường và lệnh trong [BENCHMARK.md](BENCHMARK.md). `python -m compileall -q -l . benchmarks` và `python check_audio_decode.py` đạt. Lệnh unittest đầy đủ bên dưới thêm `benchmarks.test_dialogue` đạt **162, 0 lỗi, 0 bỏ qua** trong 24,336 giây. Trong đó có 4 bài kiểm tra bộ chấm, gồm trường hợp không chấm điểm khi chưa có người đánh giá, dữ liệu sai ID và lệch mốc.
+
+Chạy `benchmarks/dialogue.py --out artifacts/dialogue-v1-cpu --video --nllb`, FFprobe xác nhận 10/10 clip thử có thời lượng 16 giây. Đo tiến trình model Python bằng PeakWorkingSet64, tách khỏi launcher. Đọc lại 10 SRT bằng `--candidate` và tổng hợp bằng `--review`, 40/40 dòng giữ mốc, 0 dòng đã có đánh giá độc lập. Chỉ dùng model NLLB đã lưu trên máy. Không gọi nhà cung cấp bên ngoài hay dùng phim cá nhân.
+
 ## Mốc 29/12/2026 · kiểm tra phục hồi, bộ cài và tua
 
 Sau thay đổi tua tại `b758534`, [CI tiêu chuẩn](https://github.com/tbao4151/translate_film/actions/runs/52343529039) thành công. [Lượt có Whisper](https://github.com/tbao4151/translate_film/actions/runs/52343520830) đạt 116, 1 lỗi, 0 bỏ qua. Ca lỗi mạng khi xem trước cảnh thỉnh thoảng ghi đồng thời vào ObservableCollection trong môi trường không có WPF Dispatcher. Đã đổi báo tiến độ sang đồng bộ theo tác vụ ở môi trường này và giữ điều phối qua Dispatcher khi chạy WPF. Build Release đạt. Trên máy cục bộ, Windows chặn tệp thực thi chưa ký của gói này và tiếp tục chặn DLL xUnit, 0 bài chạy. Chưa xác minh tua trên trình phát thật sau sửa.
