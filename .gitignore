@@ -15,3 +15,20 @@ preferences.json
 *.ocr-checkpoint.json
 
 .venv-ocr-gpu/
+bin/
+obj/
+.vs/
+TestResults/
+artifacts/
+*.user
+*.sqlite*
+*.db*
+*.dpapi
+*.bin
+*.onnx
+*.srt
+*.ass
+*.mov
+*.avi
+*.ts
+*.env.*
