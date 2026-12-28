@@ -1,4 +1,36 @@
-# Vietsub Studio 2.1.0 RC1 — Hybrid OCR & Whisper
+# Vietsub Studio · Phụ đề Trung – Việt
+
+## Bản phát triển Windows .NET
+
+Chạy song song với Python 2.1.0 RC1. Không cần Python, pip, Ollama hoặc tải phim lên mạng để nhận diện, biên tập và xuất. Dịch tự động của bản này cần Gemini. Chưa phát hành 3.0. Xem [kiến trúc](ARCHITECTURE.md), [quyền riêng tư](SECURITY.md), [báo cáo kiểm thử](TEST_REPORT.md) và [lộ trình](ROADMAP.md).
+
+### Chạy từ mã nguồn
+
+Windows x64, .NET 10 SDK và FFmpeg/FFprobe đầy đủ trong PATH. Kiểm tra bằng PowerShell trong thư mục gốc. Các script tải model cần mạng. Nếu máy không cho chạy script, dùng gói công cụ đã được quản trị viên phê duyệt và chọn đường dẫn model trong ứng dụng.
+
+```powershell
+dotnet --version
+ffprobe -version
+ffmpeg -filters | Select-String 'whisper|dynaudnorm|ass'
+dotnet build VietsubStudio.sln -c Release
+.\scripts\whisper-models.ps1
+dotnet run --project src/VietsubStudio.App -c Release --no-build
+```
+
+Nhập SRT/ASS hoặc track văn bản không cần tải model. Nhận diện giọng nói dùng [whisper.cpp](https://github.com/ggml-org/whisper.cpp) tích hợp trong FFmpeg khi để trống đường dẫn CLI. Nếu FFmpeg thiếu bộ lọc whisper, chọn whisper-cli.exe tin cậy. Script tải trọng số base đa ngôn ngữ và Silero VAD vào `%LOCALAPPDATA%\VietsubStudio\models`, kiểm tra SHA-256. Có thể dùng `-Size small` rồi chọn lại model. ASR dùng CPU. Không dùng model chỉ có tiếng Anh.
+
+### Từ phim đến phụ đề
+
+1. **Mở video** MP4, MKV, MOV, AVI, WEBM hoặc TS cục bộ. Chọn đúng luồng tiếng Trung ở **Nguồn phim**. Không có chữ Trung thì giữ lựa chọn nhận diện giọng nói. Nếu chọn cả tệp và track, SRT/ASS ngoài được ưu tiên. Track có thể thiếu lời thoại. Tệp nhập cần UTF-8, đúng thời lượng và không chồng lấn.
+2. Bấm **Nhận diện hoặc nhập phụ đề** để làm việc trên máy. Mở **Bộ nhớ phim** để thêm ghi chú và các cặp thuật ngữ như `中文=Tiếng Việt` trước khi dịch. Mở lại cùng video để xem bản lưu gần nhất. Chọn lại đúng nguồn để tiếp tục nhận diện dở.
+3. Trong **Gemini**, nhập khóa, tải danh sách model hỗ trợ tạo nội dung, chọn model dịch, tùy chọn model phân tích và hiệu đính riêng. Chỉ lưu khóa nếu muốn dùng lại trên tài khoản Windows này. Chọn hạn mức số lượt cho mỗi lần chạy, nhập giá USD mỗi triệu token đầu vào và đầu ra cao nhất trong các model đã chọn cùng trần USD, hoặc xác nhận tài khoản miễn phí sau khi tự kiểm tra. Đây là dự toán, không đảm bảo hóa đơn. Retry cũng tính lượt. Xác nhận gửi **văn bản** trong từng lượt. Chọn **Dịch các câu trống** hoặc **Nhận diện và dịch**.
+4. Fast phân tích và dịch theo cảnh. Balanced thêm hiệu đính nhóm có rủi ro theo từ khóa, độ dài và cảnh báo. Professional thêm đề xuất sửa tiếng Trung, hiệu đính và rà tính nhất quán theo ngữ cảnh. Chưa có benchmark chứng minh chế độ nào dịch tốt hơn. Nếu hết lượt hoặc mất mạng, mở lại, kiểm tra ngân sách rồi tiếp tục dịch các câu trống. Các nhóm đã lưu được giữ lại.
+5. **Biên tập** để tua, lặp đoạn, chỉnh tốc độ, sửa chữ và mốc, thêm, xóa, tách, gộp, tìm và xem trước thay thế, khóa câu hoặc dịch lại dòng chọn. Ctrl+S lưu, Ctrl+Enter chuyển tiếp. Tự lưu sau khoảng 1,2 giây, hoàn tác/làm lại tối đa 50 thao tác trong phiên. Xem trước bằng MediaElement phụ thuộc codec Windows và phát track mặc định. Ưu tiên MP4 H.264/AAC. Kiểm tra lại dự án nếu chuyển sang tệp video khác.
+6. **Xuất kết quả** ra tên tệp mới. SRT, ASS, MP4 gắn chữ hoặc MKV có track ASS, tùy chọn song ngữ. Phải nhập đủ lời Việt. MP4 dùng AAC, tùy chọn NVENC hoặc x264 dự phòng, cỡ chữ 18–64, dải đen đáy 0–40% mặc định tắt. MKV giữ luồng hình và âm thanh. Không có inpainting.
+
+Chưa tích hợp OCR, YouTube, cloud ASR hoặc TTS vào bản .NET. Xem phần Python cho OCR và công cụ cũ. Không nhập trực tiếp DB hoặc checkpoint giữa hai phiên bản.
+
+## Bản Python 2.1.0 RC1 — Hybrid OCR & Whisper
 
 Nhánh phát triển .NET cho Windows xuất phát từ [PR #4](https://github.com/tbao4151/translate_film/pull/4). Xem [kiểm kê mã nguồn](docs/AUDIT.md) và [kết quả kiểm thử](TEST_REPORT.md). Hướng dẫn Python bên dưới vẫn dùng được độc lập.
 
@@ -289,6 +321,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | WPF có hai giao diện, biên tập cùng video, kiểm tra lỗi, khóa câu, tự lưu và thiết lập Gemini. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Phân tích nhiều cấp, ngữ cảnh theo mốc tiết lộ, sửa có chọn lọc, QC, SQLite và khôi phục. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | FFprobe, Whisper.cpp cục bộ, checkpoint từng đoạn, nhập SRT/ASS hoặc track và xuất SRT/ASS/MP4/MKV. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Kết nối Gemini theo model do người dùng chọn, giới hạn lượt gọi và dự toán, lưu khóa bằng DPAPI. | Xem TEST_REPORT.md, chưa phát hành. |
