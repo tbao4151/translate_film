@@ -16,3 +16,9 @@
 ## Kiểm thử trước khi tích hợp
 
 Kiểm tra cú pháp Python, chạy test_engine.py và test_ui.py; chạy phép thử AI thực tế trên clip được phép sử dụng khi môi trường đáp ứng. Nếu thiếu môi trường hoặc phụ thuộc, báo rõ phần chưa xác minh. Kiểm tra lại README và kết quả kiểm thử trước khi cập nhật nhánh chính.
+
+## Bản Windows .NET
+
+- Giữ mã Python và dự án cũ độc lập. Đọc MIGRATION.md trước khi đổi cơ chế lưu. Ghi lại mọi thay đổi schema và cách phục hồi trong ARCHITECTURE.md.
+- Dùng `dotnet build VietsubStudio.sln -c Release -warnaserror` và `dotnet test VietsubStudio.sln -c Release --no-build` trên Windows. Xác nhận số bài thực sự chạy, báo riêng các bài tùy chọn và lỗi nạp DLL. Xem BENCHMARK.md để chạy mẫu AISHELL được phép. Không thay đổi chính sách bảo vệ máy để chạy test.
+- Chỉ gửi văn bản phim tới nhà cung cấp đã được chọn và xác nhận. Không đưa khóa, thoại, âm thanh, model hay SQLite cá nhân vào log kiểm thử và Git. Khi test dùng hợp đồng HTTP giả lập, ghi rõ chưa kiểm tra dịch vụ thật.

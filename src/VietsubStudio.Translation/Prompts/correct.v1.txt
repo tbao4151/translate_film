@@ -1,0 +1,1 @@
+Hiệu đính nguồn tiếng Trung của targets. Chỉ đề xuất sửa lỗi nhận diện có bằng chứng rõ từ ngữ cảnh, tên hoặc thuật ngữ. Giữ nguyên chữ gốc khi chưa chắc, không sáng tác. Mỗi ID trong targets phải có đúng một dòng rows với id, text tiếng Trung đầy đủ, issue tiếng Việt ngắn (rỗng nếu không nghi vấn).

@@ -1,0 +1,273 @@
+<Window x:Class="VietsubStudio.App.MainWindow"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="clr-namespace:VietsubStudio.App"
+  Title="Vietsub Studio" Width="1280" Height="850" MinWidth="990" MinHeight="650"
+  WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}" Foreground="{DynamicResource Text}"
+  Closing="ClosingWindow" PreviewKeyDown="OnShortcut" FontSize="14"
+  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Grid Background="{DynamicResource Page}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Border Background="{DynamicResource Panel}" Padding="20,13" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+      <DockPanel IsEnabled="{Binding Idle}">
+        <Border Background="#67DCCE" Width="36" Height="36" CornerRadius="9" Margin="0,0,11,0">
+          <Path Width="22" Height="18" Stretch="Fill" Data="M 2,2 L 12,2 12,7 2,7 Z M 16,2 L 26,2 26,7 16,7 Z M 2,12 L 26,12 26,17 2,17 Z" Fill="#072421"/>
+        </Border>
+        <TextBlock FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0">Vietsub Studio</TextBlock>
+        <Button Style="{StaticResource Action}" Content="Xuất kết quả…" DockPanel.Dock="Right" Click="Export" IsEnabled="{Binding HasProject}"/>
+        <Button Content="Nhập lời Việt…" DockPanel.Dock="Right" Margin="0,0,8,0" Click="ImportVietnamese" IsEnabled="{Binding HasProject}"/>
+        <Button x:Name="Theme" DockPanel.Dock="Right" Content="Chế độ sáng" Margin="0,0,8,0" Click="ToggleTheme"/>
+        <Button Content="Mở video…" DockPanel.Dock="Right" Margin="0,0,8,0" Click="OpenVideo"/>
+        <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+          ToolTip="{Binding Video}" Foreground="{DynamicResource Muted}" Margin="0,0,16,0"/>
+      </DockPanel>
+    </Border>
+
+    <TabControl x:Name="WorkspaceTabs" Grid.Row="1" Margin="18,8,18,12" SelectedIndex="{Binding Page, Mode=TwoWay}" Foreground="{DynamicResource Text}"
+        Background="Transparent" Padding="0,12,0,0" BorderThickness="0" IsEnabled="{Binding Idle}">
+      <TabControl.Resources>
+        <Style TargetType="TabItem">
+          <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="TabItem">
+                <Border x:Name="Tab" Padding="16,10" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent"
+                    TextElement.Foreground="{DynamicResource Text}">
+                  <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold"/>
+                  </Trigger>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Panel}"/>
+                  </Trigger>
+                  <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </TabControl.Resources>
+      <TabItem Header="Nguồn phim">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Chọn video…" Style="{StaticResource Action}" Click="OpenVideo" VerticalAlignment="Center"/>
+                <StackPanel Margin="0,0,14,0">
+                  <TextBlock x:Name="ProjectTitle" Text="{Binding FileName}" Foreground="{DynamicResource Text}" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Metadata}" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">01&#x2002;</Run>Lời thoại tiếng Trung</TextBlock>
+                  <TextBlock Style="{StaticResource Caption}">Nguồn chính</TextBlock>
+                  <ComboBox ItemsSource="{Binding Subtitles}" SelectedItem="{Binding SelectedSubtitle}" DisplayMemberPath="Label" IsEnabled="{Binding HasVideo}"/>
+                  <TextBlock Style="{StaticResource Caption}">Luồng âm thanh cho Whisper</TextBlock>
+                  <ComboBox ItemsSource="{Binding Audio}" SelectedItem="{Binding SelectedAudio}" DisplayMemberPath="Label" IsEnabled="{Binding HasVideo}"/>
+                  <TextBlock Style="{StaticResource Caption}">Phụ đề SRT hoặc ASS nếu có, ưu tiên hơn nguồn chính</TextBlock>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Bỏ" Click="ClearSubtitle"/>
+                    <Button DockPanel.Dock="Right" Content="Chọn…" Click="PickSubtitle" Margin="6,0"/>
+                    <TextBox IsReadOnly="True" Text="{Binding SubtitlePath}" ToolTip="{Binding SubtitlePath}"/>
+                  </DockPanel>
+                  <Expander Header="Whisper.cpp trên máy" Margin="0,16,0,0">
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource Caption}">Mô hình đa ngôn ngữ (.bin)</TextBlock>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Chọn…" Click="PickModel" Margin="6,0,0,0"/>
+                        <TextBox Text="{Binding ModelPath, UpdateSourceTrigger=PropertyChanged}"/>
+                      </DockPanel>
+                      <TextBlock Style="{StaticResource Caption}">Để trống để dùng FFmpeg. Chỉ mở whisper-cli.exe từ nguồn tin cậy.</TextBlock>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Chọn…" Click="PickWhisper" Margin="6,0,0,0"/>
+                        <TextBox Text="{Binding WhisperExe, UpdateSourceTrigger=PropertyChanged}"/>
+                      </DockPanel>
+                    </StackPanel>
+                  </Expander>
+                  <CheckBox IsChecked="{Binding CheckCoverage}" Margin="0,12,0,0">
+                    <TextBlock TextWrapping="Wrap">Dùng Whisper bổ sung lời thoại thiếu trong tệp hoặc track đã chọn</TextBlock>
+                  </CheckBox>
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource Title}"><Run Foreground="{DynamicResource Accent}">02&#x2002;</Run>Phương thức xử lý</TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Text}">Nhận diện trên máy. Chỉ gửi văn bản cho dịch vụ AI khi bạn cho phép. Video và âm thanh luôn ở trên máy.</TextBlock>
+                  <TextBlock Style="{StaticResource Caption}" Margin="0,18,0,6">Chất lượng dịch</TextBlock>
+                  <ComboBox SelectedIndex="{Binding QualityIndex}">
+                    <ComboBoxItem>Nhanh</ComboBoxItem>
+                    <ComboBoxItem>Cân bằng</ComboBoxItem>
+                    <ComboBoxItem>Chuyên nghiệp</ComboBoxItem>
+                  </ComboBox>
+                  <Button Content="Chọn dịch vụ AI và ngân sách" HorizontalAlignment="Left" Click="GoGemini" Margin="0,12,0,18"/>
+                  <Button Content="Nhận diện hoặc nhập phụ đề" Style="{StaticResource Action}" HorizontalAlignment="Stretch"
+                    Click="Recognize" IsEnabled="{Binding HasVideo}"/>
+                  <WrapPanel Margin="0,9,0,0">
+                    <Button Style="{StaticResource Tool}" Content="Nhận diện và dịch" Click="RecognizeAndTranslate" IsEnabled="{Binding HasVideo}"/>
+                    <Button Style="{StaticResource Tool}" Content="Dịch các câu trống" Click="Translate" IsEnabled="{Binding HasProject}"/>
+                  </WrapPanel>
+                  <TextBlock Style="{StaticResource Caption}">Mở lại cùng video để tiếp tục. Sau khi nhận diện, bạn có thể sửa bản Việt thủ công hoặc thêm ghi chú vào bộ nhớ phim trước khi dịch.</TextBlock>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="Dịch vụ AI">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Title}">Nhà cung cấp văn bản</TextBlock>
+                <ComboBox x:Name="ProviderPicker" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider}" AutomationProperties.Name="Dịch vụ AI"/>
+                <TextBlock Style="{StaticResource Caption}">Khóa API riêng</TextBlock>
+                <PasswordBox x:Name="ApiKey" MaxLength="1024"/>
+                <WrapPanel Margin="0,8,0,0">
+                  <Button Style="{StaticResource Tool}" Content="Tải danh sách mô hình" Click="ListModels"/>
+                  <Button Style="{StaticResource Tool}" Content="Lưu khóa" Click="SaveKey" IsEnabled="{Binding IsGemini}"/>
+                  <Button Style="{StaticResource Tool}" Content="Xóa khóa" Click="ClearKey" IsEnabled="{Binding IsGemini}"/>
+                </WrapPanel>
+                <TextBlock Style="{StaticResource Caption}">Chỉ Gemini cho phép lưu khóa bằng tài khoản Windows. Khóa dịch vụ khác được xóa khỏi ô nhập khi đổi dịch vụ.</TextBlock>
+                <TextBlock Style="{StaticResource Caption}">Mô hình dịch</TextBlock>
+                <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Style="{StaticResource Caption}">Phân tích phim • để trống để dùng mô hình dịch</TextBlock>
+                <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding AnalysisModel, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Style="{StaticResource Caption}">Hiệu đính • để trống để dùng mô hình dịch</TextBlock>
+                <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding ReviewModel, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Style="{StaticResource Caption}">Chọn model hỗ trợ sinh văn bản theo JSON Schema. Có tên trong danh sách chưa đảm bảo tương thích.</TextBlock>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Grid.Column="2">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Title}">Quyền gửi dữ liệu và giới hạn</TextBlock>
+                <TextBlock TextWrapping="Wrap">Nhập mức giá cao nhất trong các mô hình đã chọn. Hạn mức áp dụng cho từng lượt chạy, gồm cả lần thử lại.</TextBlock>
+                <UniformGrid Columns="2" Margin="0,8,0,0">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource Caption}">USD / triệu token vào</TextBlock>
+                    <TextBox Text="{Binding InputRate, UpdateSourceTrigger=PropertyChanged}"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource Caption}">USD / triệu token ra</TextBlock>
+                    <TextBox Text="{Binding OutputRate, UpdateSourceTrigger=PropertyChanged}"/>
+                  </StackPanel>
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource Caption}">Ngân sách USD</TextBlock>
+                    <TextBox Text="{Binding UsdLimit, UpdateSourceTrigger=PropertyChanged}"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource Caption}">Số yêu cầu tối đa</TextBlock>
+                    <TextBox Text="{Binding Requests, UpdateSourceTrigger=PropertyChanged}"/>
+                  </StackPanel>
+                </UniformGrid>
+                <CheckBox IsChecked="{Binding ConfirmedFree}" Margin="0,16,0,0" Visibility="{Binding IsGemini, Converter={StaticResource VisibleIf}}">
+                  <TextBlock TextWrapping="Wrap">Tôi đã kiểm tra gói miễn phí cho mọi mô hình đã chọn và đồng ý bỏ giới hạn USD.</TextBlock>
+                </CheckBox>
+                <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Warn}">Ứng dụng chỉ ước tính chi phí. Kiểm tra giá, hạn mức và cài đặt thanh toán tại nhà cung cấp.</TextBlock>
+                <CheckBox IsChecked="{Binding Consent}" Margin="0,12,0,0">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding ConsentLabel}"/>
+                </CheckBox>
+                <WrapPanel Margin="0,18,0,0">
+                  <Button Style="{StaticResource Action}" Content="Dịch các câu trống" Click="Translate" IsEnabled="{Binding HasProject}" Margin="0,0,8,4"/>
+                  <Button Content="Về nguồn phim" Click="GoSource"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="Biên tập" IsEnabled="{Binding HasProject}">
+        <local:EditorView x:Name="Desk" TranslateSelected="Retranslate"/>
+      </TabItem>
+
+      <TabItem Header="Bộ nhớ phim" IsEnabled="{Binding HasProject}">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Card}">
+            <DockPanel>
+              <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Ghi chú và từ điển đã xác nhận</TextBlock>
+              <TextBlock Style="{StaticResource Caption}" DockPanel.Dock="Top">Mỗi dòng có thể là một cặp 中文=Tiếng Việt hoặc một ghi chú về bối cảnh, nhân vật, cách xưng hô. Tối đa 4.000 ký tự. Tự lưu trong dự án hiện tại.</TextBlock>
+              <Button DockPanel.Dock="Bottom" Content="Dịch các câu trống" Click="Translate" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+              <TextBox MaxLength="4000" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Grid.Column="2">
+            <DockPanel>
+              <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Gợi ý từ phân tích phim</TextBlock>
+              <TextBlock Style="{StaticResource Caption}" DockPanel.Dock="Top">Kiểm tra lại suy luận của mô hình trước khi áp dụng.</TextBlock>
+              <TabControl Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}">
+                <TabItem Header="Phim">
+                  <TextBox Text="{Binding Summary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+                </TabItem>
+                <TabItem Header="Cảnh">
+                  <DockPanel DataContext="{Binding Film}">
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                      <Button Content="Đến cảnh" Style="{StaticResource Tool}" Click="OpenEvidence"/>
+                      <Button Content="Dịch thử và xem trước" Style="{StaticResource Tool}" Click="PreviewScene"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding Scenes}" SelectedItem="{Binding Scene}" ItemTemplate="{StaticResource MemoryRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                  </DockPanel>
+                </TabItem>
+                <TabItem Header="Nhân vật và sự kiện">
+                  <DockPanel DataContext="{Binding Film}">
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                      <Button Content="Đến câu" Tag="fact" Style="{StaticResource Tool}" Click="OpenEvidence"/>
+                      <Button Content="{Binding Confirmation}" Style="{StaticResource Tool}" Click="ConfirmFact"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding Facts}" SelectedItem="{Binding Fact}" ItemTemplate="{StaticResource MemoryRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                  </DockPanel>
+                </TabItem>
+              </TabControl>
+            </DockPanel>
+          </Border>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Nhật ký">
+        <Border Style="{StaticResource Card}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Cấu hình xử lý trên máy</TextBlock>
+            <TextBlock Text="{Binding Hardware}" DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="0,0,0,18"/>
+            <Button Content="Lịch sử bản lưu…" DockPanel.Dock="Top" Click="History" IsEnabled="{Binding HasProject}"
+                    HorizontalAlignment="Left" Margin="0,0,0,16"/>
+            <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Hoạt động gần đây trong phiên</TextBlock>
+            <ListBox ItemsSource="{Binding Log}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+      </TabItem>
+    </TabControl>
+
+    <Border Grid.Row="2" Background="{DynamicResource Panel}" Padding="20,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Dừng" Click="Cancel" Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}" Margin="16,0,0,0"/>
+        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0">
+          <TextBlock Text="{Binding Stats}" Foreground="{DynamicResource Muted}" FontSize="13"/>
+          <TextBlock Text="{Binding Clock}" Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}" Foreground="{DynamicResource Accent}"/>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis"/>
+          <ProgressBar Height="6" Margin="0,4,0,0" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate}"
+            Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

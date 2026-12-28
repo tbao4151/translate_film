@@ -1,4 +1,66 @@
-# Báo cáo kiểm thử — Vietsub Studio 2.1.0 RC1
+# Báo cáo kiểm thử Vietsub Studio
+
+## Kết quả gần nhất của ứng dụng Windows · fef7802
+
+Đã đọc TRX và nhật ký trên hai máy ảo Windows. Lượt đầy đủ cũng qua kiểm tra cài đặt, khởi động và đóng ứng dụng, gỡ và giữ tệp đánh dấu dự án. Nhật ký còn cảnh báo về môi trường Node của các action checkout và upload-artifact. Chưa ký bản thử nghiệm hoặc hợp nhất nhánh.
+
+- [Lượt đầy đủ trên Windows](https://github.com/tbao4151/translate_film/actions/runs/52344088012) ghi nhận **117 đạt, 0 lỗi, 0 bỏ qua** trong TRX. Chạy cùng lệnh Release và môi trường CI như mốc 6295bae bên dưới, có hai script tải mẫu công khai và model. Nhận diện thật mất 24,134 giây cho mẫu 13 giây, cho 3 câu, CER 10/38. Máy ảo này dùng xem trước khung hình FFmpeg.
+- [Lượt PR](https://github.com/tbao4151/translate_film/actions/runs/52344099120) chạy **116 đạt, 0 lỗi, 1 bỏ qua** (Whisper). Riêng máy ảo này mở được MediaElement với cả luồng hình và tiếng. TRX ghi nhận sau tua 2,8 giây và bấm phát, thanh thời gian vượt 3,1 giây trong dưới 2 giây. Âm thanh đã tắt. Ảnh chụp ngay sau tua còn hiển thị khung đầu nên chưa chứng minh từng khung đã đồng bộ khi tạm dừng. Cả hai lượt đều qua ca lỗi mạng trước đó. Đây chưa phải kiểm thử tải kéo dài.
+- Đóng gói x64 cục bộ bằng SDK 10.0.405 và ISCC 7.1.1 thành công. Windows build 26300 chặn Start-Process trước khi mở cửa sổ, Code Integrity 3077 đối với EXE chưa ký. Bộ cài trên máy phát triển chưa được chạy tại đây. Không thay đổi chính sách máy. Cần chữ ký được hệ thống tin cậy và nghiệm thu trực tiếp trước khi phát hành.
+
+## Kiểm thử đối thoại nguyên tác · 29/12/2026
+
+Windows, Python 3.12.9, FFmpeg 9.1, môi trường và lệnh trong [BENCHMARK.md](BENCHMARK.md). `python -m compileall -q -l . benchmarks` và `python check_audio_decode.py` đạt. Lệnh unittest đầy đủ bên dưới thêm `benchmarks.test_dialogue` đạt **162, 0 lỗi, 0 bỏ qua** trong 24,336 giây. Trong đó có 4 bài kiểm tra bộ chấm, gồm trường hợp không chấm điểm khi chưa có người đánh giá, dữ liệu sai ID và lệch mốc.
+
+Chạy `benchmarks/dialogue.py --out artifacts/dialogue-v1-cpu --video --nllb`, FFprobe xác nhận 10/10 clip thử có thời lượng 16 giây. Đo tiến trình model Python bằng PeakWorkingSet64, tách khỏi launcher. Đọc lại 10 SRT bằng `--candidate` và tổng hợp bằng `--review`, 40/40 dòng giữ mốc, 0 dòng đã có đánh giá độc lập. Chỉ dùng model NLLB đã lưu trên máy. Không gọi nhà cung cấp bên ngoài hay dùng phim cá nhân.
+
+## Mốc 29/12/2026 · kiểm tra phục hồi, bộ cài và tua
+
+Sau thay đổi tua tại `b758534`, [CI tiêu chuẩn](https://github.com/tbao4151/translate_film/actions/runs/52343529039) thành công. [Lượt có Whisper](https://github.com/tbao4151/translate_film/actions/runs/52343520830) đạt 116, 1 lỗi, 0 bỏ qua. Ca lỗi mạng khi xem trước cảnh thỉnh thoảng ghi đồng thời vào ObservableCollection trong môi trường không có WPF Dispatcher. Đã đổi báo tiến độ sang đồng bộ theo tác vụ ở môi trường này và giữ điều phối qua Dispatcher khi chạy WPF. Build Release đạt. Trên máy cục bộ, Windows chặn tệp thực thi chưa ký của gói này và tiếp tục chặn DLL xUnit, 0 bài chạy. Chưa xác minh tua trên trình phát thật sau sửa.
+
+Kiểm tra lại mốc Python bằng lệnh bên dưới, compileall cả `benchmarks` và giải mã WAV đạt, 158 đạt, 0 lỗi, 0 bỏ qua, 41,416 giây.
+
+Tại `6295bae`, [Windows CI có Whisper](https://github.com/tbao4151/translate_film/actions/runs/52342139181) đạt **115/115**, 0 lỗi, 0 bỏ qua. [CI của PR](https://github.com/tbao4151/translate_film/actions/runs/52342146404) đạt 114, 0 lỗi, bỏ qua 1 bài Whisper. Windows 2025 VS2026, SDK 10.0.405, FFmpeg full 9.1. Lệnh `dotnet build VietsubStudio.sln -c Release -warnaserror`, `dotnet test VietsubStudio.sln -c Release --no-build --logger "trx;LogFileName=studio.trx" --results-directory artifacts/results`. Có kiểm tra khôi phục sau mở lại, giữ xác nhận sau khi hoàn tác, từ chối sai nguồn, dịch lại, chi phí sau lỗi, SRT và WPF. Nhận diện 3 câu trong 25,066 giây, CER 10/38. TRX xác nhận đã dùng khung hình FFmpeg vì thiếu phát MediaElement trên runner. `scripts/verify-installer.ps1` đã cài theo tài khoản, kiểm tra lối tắt và mục gỡ, mở ứng dụng WPF, đóng mã 0, gỡ và giữ nguyên tệp đánh dấu trong thư mục dự án. Máy ảo này có sẵn công cụ phát triển.
+
+Máy cục bộ Windows build 26300 chặn `VietsubStudio.dll` chưa ký của gói x64 `6295bae` (Code Integrity 3077, 0x800711C7). Kiểm tra riêng bản `757728c` khởi động được. Dùng UI Automation với comtypes 1.5.1 trong thư mục thử riêng, chỉ điều khiển cửa sổ thử của trình biên tập. Nạp video AISHELL-1 13 giây và SRT bằng hộp thoại, đặt âm lượng về 0. Hai lần tua 3500 ms trước khi phát lần đầu, sau 1,7 giây thanh thời gian chỉ đạt 1662 và 1646 ms. Tua lại ở 6000, 11000, 3800 ms sau khi đã phát hoạt động. Đã sửa bước bắt đầu phát và thêm kiểm tra thời gian. Lệnh build trên máy đạt, 0 cảnh báo. Lượt test cục bộ sau sửa vẫn bị chặn DLL, 0 bài chạy. Chưa kiểm định âm thanh bằng tai.
+
+Mẫu ngoài Git dùng cùng bộ lọc FFmpeg, base và Silero, `benchmarks/measure_asr.py --srt` cho 3 cue và 10/38. Bản Việt mẫu được viết theo lời chuẩn, dùng mốc nhận diện. Đã gắn phụ đề bằng FFmpeg, đọc bằng FFprobe, giải mã hết MP4 H.264/AAC 13 giây và xem khung hình ở giây thứ 5. Không dùng mẫu này để chấm chất lượng dịch của dịch vụ AI.
+
+## Windows .NET 10 và bộ cài thử nghiệm
+
+Kiểm tra bổ sung sau `7142d9b` dùng PowerShell Parser.ParseFile cho `scripts/verify-installer.ps1` và yaml.safe_load cho workflow Windows, 2 đạt, 0 lỗi, 0 bỏ qua. Kiểm tra cài và gỡ chỉ chạy trong máy ảo GitHub-hosted Windows dùng một lần, với tệp đánh dấu trong thư mục dự án thử.
+
+Tại `757728c`, [CI với Whisper](https://github.com/tbao4151/translate_film/actions/runs/52340966637) có **102 đạt, 0 lỗi, 0 bỏ qua**. Mẫu AISHELL-1 tạo 3 câu trong 24,352 giây nhận diện, CER 10/38. [CI của PR](https://github.com/tbao4151/translate_film/actions/runs/52340974409) đạt 101, 0 lỗi, bỏ qua 1 phép thử Whisper. Cả hai kiểm tra đóng gói x64, nhập lời Việt, xem trước, hủy, áp dụng và xuất. Đã đối chiếu ảnh hai giao diện màu và trang biên tập với clip tổng hợp. Chưa khẳng định MediaElement phát liên tục trên runner.
+
+Trên Windows cá nhân, `dotnet publish src/VietsubStudio.App/VietsubStudio.App.csproj -c Release -r win-x64 --self-contained true` với thư mục xuất riêng và tắt PDB. Kiểm tra danh sách tệp và giấy phép, mở VietsubStudio.exe bằng Start-Process, cửa sổ phản hồi và đóng bình thường với mã 0. Dùng ISCC 7.1.1 với `installer/VietsubStudio.iss` tạo bộ cài thử nghiệm chưa ký. Không cài lên máy cá nhân.
+
+Sau khi thêm lịch sử, kiểm tra nguồn, dịch lại và xử lý SRT, `dotnet build VietsubStudio.sln -c Release --no-restore -warnaserror` đạt, 0 cảnh báo. Lượt `dotnet test -c Release --no-build --logger "trx;LogFileName=complete.trx" --results-directory artifacts/results` trên máy bị Windows Application Control chặn DLL kiểm thử (0x800711C7), 0 bài được phát hiện. Các lần thử riêng nhóm media (8 lỗi) và nhóm dịch (17 lỗi mỗi lần) cũng bị chặn tải DLL. Cần kiểm tra TRX trên CI. Không gọi API thật.
+
+## Mốc đối chiếu 28/12/2026 · e4b787a
+
+Windows x64 build 26300, RAM 16 GB, RTX 3050 Laptop 4096 MiB, driver 610.91, FFmpeg/FFprobe 9.1 full, Python 3.12.9, PyAV 18.1.1. [CI của PR #4](https://github.com/tbao4151/translate_film/actions/runs/52191432956) cũng đã xanh trên Windows và Ubuntu.
+
+Trong PowerShell dùng Python của `.venv` và `$env:PYTHONUTF8=1`. Kiểm tra cú pháp `python -m compileall -q -l .` đạt. `python check_audio_decode.py` đạt với WAV thật. Lượt đầu 157 đạt, 1 lỗi thiếu Playwright, 0 bỏ qua. Cài riêng bằng `python -m pip install --target "$env:LOCALAPPDATA\VietsubDev\browser-test" playwright`, đặt PYTHONPATH đến thư mục đó, chạy lại:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_manual_subtitles test_video_review test_video_review_browser
+```
+
+**158 đạt, 0 lỗi, 0 bỏ qua**, 34,776 giây. Có Chrome thật với video tổng hợp, FFmpeg và Tk, dùng model giả lập. Không kiểm thử YouTube. Các mục lịch sử bên dưới phản ánh môi trường từng lần chạy.
+
+## Kiểm tra ban đầu bản .NET trên Windows
+
+SDK 10.0.405, runtime 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16, SQLitePCLRaw.bundle_winsqlite3 2.1.11, Microsoft.NET.Test.Sdk 18.13.0, xUnit 2.9.3, runner 3.1.5. `dotnet build -c Release -warnaserror` đạt. `dotnet list package --vulnerable --include-transitive` chưa thấy cảnh báo qua NuGet. `dotnet test -c Release --no-build` ở mốc đầu đạt 35/35 bài media và provider, 0 bỏ qua, 0 lỗi. Sau mở rộng, Windows Application Control chặn tải một số DLL chưa ký (0x800711C7), một lượt 29 đạt, 32 lỗi tải DLL, 0 bỏ qua. Lượt không phát hiện được bài nào không tính đạt. Không thay đổi chính sách hệ thống. Không gọi API Gemini thật.
+
+[Windows CI 52338276228](https://github.com/tbao4151/translate_film/actions/runs/52338276228) tại `917c63e` với FFmpeg essentials 9.1 đạt 60 bài, 0 lỗi, bỏ qua 1 bài Whisper cần trọng số. Đã mở cửa sổ WPF thật, nhập phụ đề, kiểm tra tự lưu, overlay, mở lại và xuất. Chưa bật phép đo phát hình và âm thanh MediaElement. Kiểm tra đóng gói x64 đạt. Ảnh UI phát hiện lỗi tương phản chữ trên nền tối.
+
+Tại `799e8ef`, [CI Windows thông thường](https://github.com/tbao4151/translate_film/actions/runs/52339592232) đạt 71, 0 lỗi, bỏ qua 1 Whisper. [CI có mẫu thật](https://github.com/tbao4151/translate_film/actions/runs/52339583619) đạt **72/72**, 0 lỗi, 0 bỏ qua. Cả hai build Release, chạy WPF, kiểm tra đóng gói. Mẫu AISHELL-1 dài 13 giây không có phụ đề, nhận diện qua StudioService và bộ lọc Whisper thực, kiểm tra cache, SQLite, dịch mô phỏng, sửa khóa câu và xuất SRT. Ghi nhận 3 cue, 23,373 giây, CER 10/38 khi giữ nguyên giản thể và phồn thể. Không phải đo chất lượng phim. Đã kiểm tra ảnh chụp hai giao diện màu và trang biên tập.
+
+Tại [b2f5287](https://github.com/tbao4151/translate_film/actions/runs/52340340304), 91/91 bài Windows CI đạt, 0 lỗi, 0 bỏ qua. Có kiểm tra đổi dịch vụ, reset quyền gửi, xem trước cảnh, thời điểm xác nhận theo bằng chứng, import track nhúng với PCM im lặng, 37 bài HTTP giả lập và lưu khóa thử nghiệm. ASR thực 19,576 giây, 3 câu, 10/38. Chi phí, hóa đơn, khả năng model bên ngoài và chất lượng biên dịch chưa được xác minh qua API thật.
+
+Lặp lại lệnh Python như trên sau khi bổ sung `benchmarks/measure_asr.py`, `python -m compileall -q -l . benchmarks` đạt, 158/158 đạt, 0 lỗi, 0 bỏ qua, 24,112 giây. Decoder WAV đạt. NumPy 2.5.5, Playwright 1.66.1, Faster Whisper 1.2.1, Torch 2.16.0, Transformers 4.57.6. Với `HF_HUB_OFFLINE=1`, `python smoke_ai.py <mẫu AISHELL 13 giây> --seconds 13 --output <thư mục thử riêng>` đạt 1/1 kỹ thuật với Faster Whisper small và NLLB CPU, 3 cue và MP4, có sai nghĩa. `python benchmarks/measure_asr.py --video <mẫu>` và `--srt <bản nhận diện>` cho các phép đo trong [BENCHMARK.md](BENCHMARK.md). Đã thử trực tiếp FFmpeg trên MP4 mẫu bằng h264_nvenc và libx264, MKV mềm cùng video tổng hợp 5/30/90/121 phút. Không đo nhận diện phim nhiều giờ, CUDA ASR, YouTube hoặc OCR mới.
+
+## Báo cáo cũ
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 

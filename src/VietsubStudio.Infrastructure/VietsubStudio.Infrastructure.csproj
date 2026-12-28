@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />
+    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Version="2.1.11" />
+    <ProjectReference Include="../VietsubStudio.Core/VietsubStudio.Core.csproj" />
+    <ProjectReference Include="../VietsubStudio.Media/VietsubStudio.Media.csproj" />
+    <ProjectReference Include="../VietsubStudio.Translation/VietsubStudio.Translation.csproj" />
+    <ProjectReference Include="../VietsubStudio.AIProviders/VietsubStudio.AIProviders.csproj" />
+  </ItemGroup>
+</Project>

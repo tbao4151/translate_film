@@ -1,0 +1,1 @@
+Rà soát lần cuối từng dòng targets với ghi nhớ đã biết, cách dùng từ của các cảnh trước, tên, thuật ngữ và quan hệ theo đúng giai đoạn. Giữ thay đổi xưng hô có căn cứ. Tối ưu nhịp đọc theo durationMs, không bỏ nghĩa để rút ngắn. Trả rows đúng một mục cho từng ID đích với id, text đầy đủ tiếng Việt và issue ngắn nếu cần kiểm duyệt, nếu không để rỗng.

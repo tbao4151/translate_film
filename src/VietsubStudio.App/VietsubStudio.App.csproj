@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VietsubStudio</AssemblyName>
+    <RootNamespace>VietsubStudio.App</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../VietsubStudio.Core/VietsubStudio.Core.csproj" />
+    <ProjectReference Include="../VietsubStudio.Infrastructure/VietsubStudio.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,74 @@
+name: Windows subtitle workflow
+
+on:
+  push:
+    branches: [feature/dotnet-subtitle-workflow]
+  pull_request:
+    branches: [main, feature/3.0-source-foundation]
+  workflow_dispatch:
+    inputs:
+      whisper:
+        description: Download verified public Mandarin samples and Whisper weights
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  studio:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[whisper]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Install multimedia tools
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg-full -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          ffmpeg -version
+          ffprobe -version
+      - run: dotnet build VietsubStudio.sln -c Release -warnaserror
+      - name: Test local workflow, media, WPF and provider contracts
+        shell: pwsh
+        run: |
+          $env:VSS_SCREENSHOT = Join-Path $PWD 'studio.png'
+          if ('${{ inputs.whisper || github.event_name == 'push' }}' -eq 'true') {
+            ./scripts/whisper-models.ps1
+            ./scripts/whisper-smoke.ps1
+          }
+          dotnet test VietsubStudio.sln -c Release --no-build --logger "trx;LogFileName=studio.trx" --results-directory artifacts/results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$report = Get-Content artifacts/results/studio.trx -Raw
+          $counts = $report.TestRun.ResultSummary.Counters
+          if ([int]$counts.executed -lt 1 -or [int]$counts.failed -ne 0) { throw 'No successful test run.' }
+          if ($env:VSS_WHISPER_VIDEO -and [int]$counts.executed -ne [int]$counts.total) { throw 'Missing ASR verification.' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-workflow
+          path: |
+            studio*.png
+            artifacts/results/studio.trx
+          retention-days: 5
+      - name: Verify Windows x64 publish
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: ./scripts/publish.ps1
+      - name: Publish, install, launch and uninstall on a clean runner
+        if: github.event_name != 'pull_request'
+        env:
+          VSS_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./scripts/verify-installer.ps1
