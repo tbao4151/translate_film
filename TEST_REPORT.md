@@ -22,6 +22,10 @@ SDK 10.0.405, runtime 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16, SQLitePCLRaw.
 
 Tại `799e8ef`, [CI Windows thông thường](https://github.com/tbao4151/translate_film/actions/runs/52339592232) đạt 71, 0 lỗi, bỏ qua 1 Whisper. [CI có mẫu thật](https://github.com/tbao4151/translate_film/actions/runs/52339583619) đạt **72/72**, 0 lỗi, 0 bỏ qua. Cả hai build Release, chạy WPF, kiểm tra đóng gói. Mẫu AISHELL-1 dài 13 giây không có phụ đề, nhận diện qua StudioService và bộ lọc Whisper thực, kiểm tra cache, SQLite, dịch mô phỏng, sửa khóa câu và xuất SRT. Ghi nhận 3 cue, 23,373 giây, CER 10/38 khi giữ nguyên giản thể và phồn thể. Không phải đo chất lượng phim. Đã kiểm tra ảnh chụp hai giao diện màu và trang biên tập.
 
+Tại [b2f5287](https://github.com/tbao4151/translate_film/actions/runs/52340340304), 91/91 bài Windows CI đạt, 0 lỗi, 0 bỏ qua. Có kiểm tra đổi dịch vụ, reset quyền gửi, xem trước cảnh, thời điểm xác nhận theo bằng chứng, import track nhúng với PCM im lặng, 37 bài HTTP giả lập và lưu khóa thử nghiệm. ASR thực 19,576 giây, 3 câu, 10/38. Chi phí, hóa đơn, khả năng model bên ngoài và chất lượng biên dịch chưa được xác minh qua API thật.
+
+Lặp lại lệnh Python như trên sau khi bổ sung `benchmarks/measure_asr.py`, `python -m compileall -q -l . benchmarks` đạt, 158/158 đạt, 0 lỗi, 0 bỏ qua, 24,112 giây. Decoder WAV đạt. NumPy 2.5.5, Playwright 1.66.1, Faster Whisper 1.2.1, Torch 2.16.0, Transformers 4.57.6. Với `HF_HUB_OFFLINE=1`, `python smoke_ai.py <mẫu AISHELL 13 giây> --seconds 13 --output <thư mục thử riêng>` đạt 1/1 kỹ thuật với Faster Whisper small và NLLB CPU, 3 cue và MP4, có sai nghĩa. `python benchmarks/measure_asr.py --video <mẫu>` và `--srt <bản nhận diện>` cho các phép đo trong [BENCHMARK.md](BENCHMARK.md). Đã thử trực tiếp FFmpeg trên MP4 mẫu bằng h264_nvenc và libx264, MKV mềm cùng video tổng hợp 5/30/90/121 phút. Không đo nhận diện phim nhiều giờ, CUDA ASR, YouTube hoặc OCR mới.
+
 ### Báo cáo cũ
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.

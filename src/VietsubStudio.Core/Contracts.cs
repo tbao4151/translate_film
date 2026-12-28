@@ -37,6 +37,7 @@ public interface IStudioService
     void SaveKey(string key);
     Task<string[]> ListModelsAsync(string key, CancellationToken ct, ProviderKind provider = ProviderKind.Gemini);
     Task<VideoInfo> ProbeAsync(string video, CancellationToken ct);
+    Task<byte[]> FrameAsync(string video, long timeMs, CancellationToken ct);
     Task<Project?> OpenAsync(string video, CancellationToken ct);
     Task<Project> RecognizeAsync(string video, RecognitionOptions options, IProgress<JobProgress>? progress, CancellationToken ct);
     Task<Project> TranslateAsync(Project project, TranslationOptions options, string apiKey,
@@ -44,5 +45,6 @@ public interface IStudioService
     Task<Project> PreviewAsync(Project project, TranslationOptions options, string apiKey,
         IProgress<JobProgress>? progress, CancellationToken ct, string[] ids);
     Task<Project> SaveAsync(Project project, CancellationToken ct);
+    Task<Cue[]> PreviewImportAsync(Project project, string path, CancellationToken ct);
     Task ExportAsync(Project project, string destination, RenderOptions options, CancellationToken ct);
 }

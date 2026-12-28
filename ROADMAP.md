@@ -24,4 +24,18 @@ Phim tiếng Trung thuộc nhiều thể loại (người đóng, hoạt hình, 
 - Đánh giá riêng CER, sai nghĩa/xưng hô/tên, bỏ sót/thêm thắt, độ tự nhiên tiếng Việt, timeline, tốc độ và tài nguyên. Không hứa chính xác 100%.
 - Mỗi thay đổi cập nhật README.md, TEST_REPORT.md; không nâng version phát hành trước khi nghiệm thu.
 
-Trạng thái: mốc 1 đang triển khai; các mốc khác là kế hoạch, chưa phải tính năng hoàn tất.
+## Tiến độ nhánh Windows .NET
+
+Đây là bản phát triển kế thừa PR #4. [Kiểm kê](docs/AUDIT.md), [thiết kế](ARCHITECTURE.md), [chuyển dự án](MIGRATION.md), [kiểm thử](TEST_REPORT.md) và [đánh giá mẫu](BENCHMARK.md) ghi lại những gì có thể tái hiện. Không nâng số phiên bản.
+
+| Giai đoạn | Đã triển khai trên nhánh | Còn phải nghiệm thu hoặc phát triển |
+|---|---|---|
+| 0–1 | Kiểm kê lịch sử, mốc Python, solution .NET 10, SQLite từng phim, tiến trình nền, revision và khóa | Quản lý danh sách dự án, UI khôi phục revision, diễn tập sự cố nguồn điện và hết đĩa |
+| 2 | Gemini, OpenAI và OpenRouter qua HTTPS, xác nhận gửi văn bản, kiểm thử hợp đồng, DPAPI cho Gemini | API thật có ngân sách, chọn dịch vụ khác nhau cho từng tác vụ, endpoint ngoài danh sách, streaming khi cần |
+| 3 | FFmpeg, FFprobe, Whisper.cpp CPU, SRT/ASS, track, VAD tùy chọn, bổ sung đoạn thiếu, cảnh báo chồng lấn | OCR .NET và ONNX sau benchmark, cloud ASR, phương ngữ, phân biệt nhạc và giọng, đo chất lượng qua biên đoạn |
+| 4–5 | Tóm tắt nhiều cấp, cảnh theo văn bản, bằng chứng quan hệ có hướng, xác nhận theo thời gian, ba cấu hình dịch, kiểm tra JSON và QC | ID nhân vật xuyên bí danh, diarization, kiểm định toàn phim độc lập, kiểm duyệt ngữ nghĩa đa thể loại |
+| 6–8 | WPF sáng/tối, editor, kiểm tra cảnh trước khi thay, nhập bản Việt, SRT/ASS/MP4/MKV | Kiểm thử phát liên tục trên nhiều codec Windows, dạng sóng, tùy biến kiểu chữ nâng cao, giao diện dự án gần đây |
+| 9–10 | Thử remux tới 121 phút, đo CER mẫu, CI Windows, publish x64 và bộ cài thử nghiệm | Benchmark phim dài có quyền dùng, độ bền, ký số, thử cài/gỡ trên máy sạch, kiểm tra license trước phân phối |
+| 11 | Hợp đồng dữ liệu kịch bản và giọng | Chỉ làm TTS, tách và phối âm sau nghiệm thu phụ đề |
+
+Ưu tiên tiếp theo là kiểm định lời thoại, thời gian và cách xưng hô trên phim có quyền sử dụng. Chỉ chạy kiểm thử API thật khi có khóa, quyền dùng dữ liệu và chi phí được phép.

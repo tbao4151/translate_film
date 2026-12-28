@@ -81,20 +81,31 @@ public sealed class DesktopSmokeTests
                         await vm.SaveAsync();
                         view.Seek.Value = 2800;
                         Assert.Equal("Hôm nay đi đâu?", view.Overlay.Text);
+                        await WaitUntil(() => view.Still.Source != null || view.Player.HasVideo);
                         await app.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
                         if (!string.IsNullOrEmpty(path)) Capture(window, Path.ChangeExtension(path, "editor.png"));
-                        if (Environment.GetEnvironmentVariable("VSS_PLAYBACK") == "1")
+                        if (view.Player.HasVideo && view.Player.HasAudio || Environment.GetEnvironmentVariable("VSS_PLAYBACK") == "1")
                         {
                             await WaitUntil(() => view.Player.HasVideo && view.Player.HasAudio);
                             view.Player.IsMuted = true;
                             view.PlayButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await WaitUntil(() => view.Seek.Value > 3100);
                             view.Pause();
+                            Console.WriteLine("MediaElement playback advanced with audio and video streams.");
                         }
+                        else Console.WriteLine("MediaElement playback unavailable. Frame preview verified.");
                         await vm.OpenAsync(video);
                         Assert.Equal("Hôm nay đi đâu?", vm.Project!.Cues[1].Vietnamese);
                         await vm.ExportAsync(output);
                         Assert.True(File.Exists(output), vm.Status);
+                        Assert.Contains("Chào buổi sáng.", await File.ReadAllTextAsync(output));
+                        var existing = Path.Combine(files.Path, "edited.vi.srt");
+                        await File.WriteAllTextAsync(existing, "1\n00:00:00,100 --> 00:00:02,200\nChào nhé!\n");
+                        await vm.ImportVietnameseAsync(existing, _ => false);
+                        Assert.Equal("Chào buổi sáng.", vm.Project.Cues[0].Vietnamese);
+                        await vm.ImportVietnameseAsync(existing, changes => changes.Length == 1);
+                        Assert.Equal("Chào nhé!", vm.Project.Cues[0].Vietnamese);
+                        Assert.Equal("Hôm nay đi đâu?", vm.Project.Cues[1].Vietnamese);
                         Assert.Contains("Chào buổi sáng.", await File.ReadAllTextAsync(output));
                         window.Close();
                         await WaitUntil(() => !window.IsVisible);

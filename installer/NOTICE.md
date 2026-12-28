@@ -4,7 +4,7 @@
 
 Bộ cài hoạt động ngoại tuyến theo tài khoản Windows hiện tại. Đóng ứng dụng trước khi cài hoặc cập nhật. Mở từ Start sau khi cài. Gỡ qua Settings → Apps. Việc gỡ giữ nguyên dự án, khóa đã lưu bằng Windows DPAPI, mô hình và video. Xóa khóa trong ứng dụng trước khi gỡ nếu cần.
 
-Ứng dụng có sẵn .NET Desktop Runtime. Các tác vụ video cần FFmpeg và FFprobe trên PATH. Nhận diện âm thanh cần thêm whisper.cpp và mô hình đa ngôn ngữ. Dịch qua Gemini cần kết nối mạng, khóa riêng và xác nhận của người dùng. Xem hướng dẫn chi tiết trong README.md tại [kho dự án](https://github.com/tbao4151/translate_film).
+Ứng dụng có sẵn .NET Desktop Runtime. Các tác vụ video cần FFmpeg và FFprobe trên PATH. Nhận diện âm thanh cần bộ lọc whisper của FFmpeg hoặc whisper-cli và mô hình đa ngôn ngữ. Dịch qua Gemini, OpenAI hoặc OpenRouter cần mạng, khóa riêng, ngân sách và xác nhận của người dùng. Xem [hướng dẫn bản phát triển](https://github.com/tbao4151/translate_film/tree/feature/dotnet-subtitle-workflow).
 
 ## Đóng gói từ mã nguồn
 

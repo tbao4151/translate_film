@@ -38,6 +38,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     public VideoInfo? Info { get; private set; }
     public string Video { get; private set; } = "";
     public bool HasVideo => Info is not null;
+    public Task<byte[]> FrameAsync(long timeMs, CancellationToken ct) => service.FrameAsync(Video, timeMs, ct);
     public bool HasProject => Project is not null;
     public bool Busy => _job is not null;
     public bool Idle => !Busy;
@@ -265,6 +266,30 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
     public Task TranslateAsync(string key, string[]? ids = null) =>
         RunAsync("Đang chuẩn bị dịch…", ct => TranslateCoreAsync(key, ids, ct));
 
+    private static string[] DescribeChanges(Project project, Cue[] draft) => draft
+        .Select((cue, index) => (cue, index))
+        .Where(x => x.cue.Vietnamese != project.Cues[x.index].Vietnamese)
+        .Select(x => $"{x.index + 1}. {x.cue.Chinese}\n{project.Cues[x.index].Vietnamese}\n→ {x.cue.Vietnamese}")
+        .ToArray();
+
+    public Task ImportVietnameseAsync(string path, Func<string[], bool> approve) =>
+        RunAsync("Đang đối chiếu mốc thời gian…", async ct =>
+        {
+            if (Project is not { } project) throw new InvalidOperationException("Hãy nạp lời thoại Trung trước.");
+            var draft = await service.PreviewImportAsync(project, path, ct);
+            var changes = DescribeChanges(project, draft);
+            ct.ThrowIfCancellationRequested();
+            if (!approve(changes))
+            {
+                Report("Đã hủy nhập. Bản hiện tại được giữ nguyên.");
+                return;
+            }
+            SetProject(await service.SaveAsync(project with { Cues = draft }, ct));
+            ClearConsent();
+            Page = 2;
+            Report($"Đã nhập {changes.Length}/{draft.Length} câu, bỏ qua câu khóa, trùng, lệch mốc hoặc chưa dịch.");
+        });
+
     public Task ConfirmFactAsync(FactItem item) => RunAsync("Đang lưu thông tin đã kiểm tra…", async ct =>
     {
         if (Project is not { } project) return;
@@ -289,10 +314,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
             try
             {
                 var draft = await service.PreviewAsync(project, settings, key, Monitor(ct), ct, ids);
-                var changes = draft.Cues.Select((cue, index) => (cue, index))
-                    .Where(x => x.cue.Vietnamese != project.Cues[x.index].Vietnamese)
-                    .Select(x => $"{x.index + 1}. {x.cue.Chinese}\n{project.Cues[x.index].Vietnamese}\n→ {x.cue.Vietnamese}")
-                    .ToArray();
+                var changes = DescribeChanges(project, draft.Cues);
                 ct.ThrowIfCancellationRequested();
                 if (changes.Length == 0 || !approve(changes))
                 {

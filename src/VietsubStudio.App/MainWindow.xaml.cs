@@ -111,6 +111,13 @@ public partial class MainWindow : Window
 
     private void ClearSubtitle(object sender, RoutedEventArgs e) => _vm.SubtitlePath = "";
 
+    private async void ImportVietnamese(object sender, RoutedEventArgs e)
+    {
+        Desk.Pause();
+        if (Choose("Phụ đề tiếng Việt|*.srt;*.ass") is { } path)
+            await _vm.ImportVietnameseAsync(path, changes => EditDialog.Preview(this, changes));
+    }
+
     private void PickWhisper(object sender, RoutedEventArgs e)
     {
         if (Choose("Whisper.cpp|whisper-cli.exe") is { } path) _vm.WhisperExe = path;

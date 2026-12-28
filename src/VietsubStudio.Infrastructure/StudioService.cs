@@ -49,6 +49,8 @@ public sealed class StudioService : IStudioService
     }
 
     public Task<VideoInfo> ProbeAsync(string video, CancellationToken ct) => media.ProbeAsync(video, ct);
+    public Task<byte[]> FrameAsync(string video, long timeMs, CancellationToken ct) =>
+        media.FrameAsync(video, timeMs, ct);
 
     private static string Hash(object identity) => Convert.ToHexString(
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(identity)));
@@ -138,6 +140,9 @@ public sealed class StudioService : IStudioService
             throw new InvalidOperationException("Nguồn đã thay đổi trong lúc nhận diện.");
         return db.Create(key, info, cues);
     }, ct);
+
+    public Task<Cue[]> PreviewImportAsync(Project project, string path, CancellationToken ct) =>
+        Queue(() => VietnameseImport.PreviewAsync(project, path, ct), ct);
 
     public Task<Project> SaveAsync(Project project, CancellationToken ct) => Queue(() =>
     {

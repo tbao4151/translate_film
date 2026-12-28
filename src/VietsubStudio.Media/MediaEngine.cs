@@ -6,6 +6,19 @@ namespace VietsubStudio.Media;
 
 public sealed class MediaEngine
 {
+    public async Task<byte[]> FrameAsync(string video, long timeMs, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(timeMs);
+        using var scratch = new ScratchDirectory();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        string seconds = (timeMs / 1000m).ToString(CultureInfo.InvariantCulture);
+        await NativeTool.FfmpegAsync(["-ss", seconds, .. NativeTool.LocalInput, "-i", NativeTool.LocalPath(video),
+            "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=960:540:force_original_aspect_ratio=decrease",
+            "-an", "-sn", "frame.png"], deadline.Token, scratch.Path).ConfigureAwait(false);
+        return await File.ReadAllBytesAsync(Path.Combine(scratch.Path, "frame.png"), deadline.Token).ConfigureAwait(false);
+    }
+
     public async Task<VideoInfo> ProbeAsync(string video, CancellationToken ct)
     {
         video = NativeTool.LocalPath(video);

@@ -121,6 +121,10 @@ public sealed class MediaTests
             "-metadata:s:a:1", "language=zho", "-metadata:s:s:0", "language=zho", video], default);
         var info = await engine.ProbeAsync(video, default);
         Assert.Equal(320, info.Width);
+        byte[] frame = await engine.FrameAsync(video, 500, default);
+        Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, frame[..8]);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            engine.FrameAsync(video, 500, new CancellationToken(true)));
         Assert.Equal(2, info.Audio.Length);
         Assert.Equal("zho", info.Audio[1].Language);
         Assert.Equal(3, Assert.Single(info.Subtitles).Index);

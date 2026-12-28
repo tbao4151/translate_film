@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using System.IO;
 using System.Windows.Threading;
 using VietsubStudio.Core;
 using static VietsubStudio.App.SubtitleTimeline;
@@ -13,6 +15,7 @@ public partial class EditorView : UserControl
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(48) };
     private bool _playing, _ready, _syncing, _selecting;
     private long _position;
+    private CancellationTokenSource? _frameRequest;
     private (long Start, long End)? _segment;
     public event EventHandler? TranslateSelected;
 
@@ -31,6 +34,8 @@ public partial class EditorView : UserControl
 
     public void CloseMedia()
     {
+        _frameRequest?.Cancel();
+        Still.Source = null;
         _timer.Stop();
         _ready = false;
         Pause();
@@ -42,11 +47,12 @@ public partial class EditorView : UserControl
     private void EditorLoaded(object sender, RoutedEventArgs e)
     {
         if (Player.Source is null) LoadMedia();
-        else { ResizePreview(); _timer.Start(); }
+        else { ResizePreview(); _timer.Start(); RequestStill(); }
     }
 
     private void EditorUnloaded(object sender, RoutedEventArgs e)
     {
+        _frameRequest?.Cancel();
         Pause();
         _timer.Stop();
     }
@@ -65,6 +71,9 @@ public partial class EditorView : UserControl
 
     private void MediaReady(object sender, RoutedEventArgs e)
     {
+        if (Player.Source == null || !Player.HasVideo) return;
+        _frameRequest?.Cancel();
+        Still.Source = null;
         _ready = true;
         VideoStatus.Text = "";
         ResizePreview();
@@ -76,7 +85,39 @@ public partial class EditorView : UserControl
     {
         Pause();
         _ready = false;
-        VideoStatus.Text = "Windows không phát được định dạng này. Vẫn có thể biên tập theo thời gian hoặc xuất phim.";
+        VideoStatus.Text = "Đang lấy khung hình bằng FFmpeg…";
+        RequestStill();
+    }
+
+    private async void RequestStill()
+    {
+        if (_ready || !IsLoaded || Player.Source == null || Studio.Info == null) return;
+        _frameRequest?.Cancel();
+        using var request = new CancellationTokenSource();
+        _frameRequest = request;
+        try
+        {
+            Still.Source = null;
+            await Task.Delay(220, request.Token);
+            long time = Math.Min(_position, Math.Max(0, Studio.Info.DurationMs - 100));
+            var frame = await Studio.FrameAsync(time, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(frame);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            Still.Source = image;
+            VideoStatus.Text = "Khung hình FFmpeg · Kéo thanh thời gian để xem";
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (!request.IsCancellationRequested) VideoStatus.Text = "Không đọc được hình tại mốc này. Hãy thử mốc khác.";
+        }
+        finally { if (_frameRequest == request) _frameRequest = null; }
     }
 
     private void ResizePreview()
@@ -126,6 +167,7 @@ public partial class EditorView : UserControl
     {
         _position = Math.Clamp(time, 0, (long)Seek.Maximum);
         if (_ready) Player.Position = TimeSpan.FromMilliseconds(_position);
+        else RequestStill();
         if (!_playing) UpdatePlayback();
     }
 

@@ -40,14 +40,15 @@
             <Grid x:Name="Picture" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center">
               <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Manual" Stretch="Uniform" ScrubbingEnabled="True"
                 Volume="{Binding ElementName=Volume,Path=Value}" MediaOpened="MediaReady" MediaFailed="MediaError" MediaEnded="MediaEnded"/>
+              <Image x:Name="Still" Stretch="Uniform"/>
               <Border x:Name="Mask" Background="Black" Height="0" VerticalAlignment="Bottom"/>
               <TextBlock x:Name="Overlay" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
                   VerticalAlignment="Bottom">
                 <TextBlock.Effect><DropShadowEffect Color="Black" ShadowDepth="1" BlurRadius="3" Opacity="1"/></TextBlock.Effect>
               </TextBlock>
             </Grid>
-            <TextBlock x:Name="VideoStatus" TextWrapping="Wrap" Margin="12" VerticalAlignment="Center"
-              HorizontalAlignment="Center" Foreground="#CCDAED" TextAlignment="Center"/>
+            <TextBlock x:Name="VideoStatus" TextWrapping="Wrap" Margin="8" VerticalAlignment="Top"
+              HorizontalAlignment="Center" Foreground="#CCDAED" Background="#A005070A" TextAlignment="Center"/>
           </Grid>
         </DockPanel>
       </Border>

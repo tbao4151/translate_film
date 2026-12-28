@@ -19,6 +19,7 @@
         </Border>
         <TextBlock FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0">Vietsub Studio</TextBlock>
         <Button Style="{StaticResource Action}" Content="Xuất kết quả…" DockPanel.Dock="Right" Click="Export" IsEnabled="{Binding HasProject}"/>
+        <Button Content="Nhập lời Việt…" DockPanel.Dock="Right" Margin="0,0,8,0" Click="ImportVietnamese" IsEnabled="{Binding HasProject}"/>
         <Button x:Name="Theme" DockPanel.Dock="Right" Content="Chế độ sáng" Margin="0,0,8,0" Click="ToggleTheme"/>
         <Button Content="Mở video…" DockPanel.Dock="Right" Margin="0,0,8,0" Click="OpenVideo"/>
         <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
