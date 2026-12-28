@@ -10,6 +10,7 @@ public sealed record RenderOptions(int FontSize = 36, int MaskPercent = 0, bool 
 public sealed record JobProgress(string Stage, int Completed, int Total, string Detail = "");
 public sealed record ApiUsage(string Model, int InputTokens, int OutputTokens, decimal EstimatedUsd, string Status);
 public sealed record ApiBudget(decimal InputUsdPerMillion, decimal OutputUsdPerMillion, decimal MaxUsd, int MaxRequests = 100);
+public sealed record RevisionInfo(long Id, string Kind, DateTime CreatedUtc);
 
 public interface ITextProvider
 {
@@ -26,6 +27,7 @@ public sealed record TranslationOptions(string Model, bool TextConsent, ApiBudge
 public sealed record Project(string Video, VideoInfo Info, Cue[] Cues, long Revision, string Notes = "", string Summary = "",
     long Tokens = 0, decimal EstimatedUsd = 0)
 {
+    public string ProjectId { get; init; } = "";
     public Scene[] Scenes { get; init; } = [];
     public Fact[] Facts { get; init; } = [];
     public Fact[] Confirmed { get; init; } = [];
@@ -45,6 +47,10 @@ public interface IStudioService
     Task<Project> PreviewAsync(Project project, TranslationOptions options, string apiKey,
         IProgress<JobProgress>? progress, CancellationToken ct, string[] ids);
     Task<Project> SaveAsync(Project project, CancellationToken ct);
+    Task<Project> ApplyPreviewAsync(Project draft, CancellationToken ct);
+    Task<RevisionInfo[]> HistoryAsync(Project project, CancellationToken ct);
+    Task<Project> PreviewRevisionAsync(Project project, long revision, CancellationToken ct);
+    Task<Project> RestoreRevisionAsync(Project project, long revision, CancellationToken ct);
     Task<Cue[]> PreviewImportAsync(Project project, string path, CancellationToken ct);
     Task ExportAsync(Project project, string destination, RenderOptions options, CancellationToken ct);
 }

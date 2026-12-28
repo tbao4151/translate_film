@@ -242,6 +242,8 @@
           <DockPanel>
             <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Cấu hình xử lý trên máy</TextBlock>
             <TextBlock Text="{Binding Hardware}" DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="0,0,0,18"/>
+            <Button Content="Lịch sử bản lưu…" DockPanel.Dock="Top" Click="History" IsEnabled="{Binding HasProject}"
+                    HorizontalAlignment="Left" Margin="0,0,0,16"/>
             <TextBlock Style="{StaticResource Title}" DockPanel.Dock="Top">Hoạt động gần đây trong phiên</TextBlock>
             <ListBox ItemsSource="{Binding Log}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemTemplate>

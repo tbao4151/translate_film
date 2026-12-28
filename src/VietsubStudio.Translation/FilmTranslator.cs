@@ -17,12 +17,13 @@ public sealed class FilmTranslator(ITextProvider provider, IFilmMemory memory)
             (requested?.Contains(cue.Id) ?? string.IsNullOrWhiteSpace(cue.Vietnamese));
         int total = work.Count(Selected);
         if (total == 0) throw new InvalidOperationException("Không có câu cần dịch. Kiểm tra nguồn và khóa câu.");
-        var task = new StructuredTask(provider, memory);
         var context = new FilmContext(work, project.Confirmed);
-        var analysis = await context.BuildAsync(task, options.AnalysisModel ?? options.Model,
+        var analysis = await context.BuildAsync(new StructuredTask(provider, memory), options.AnalysisModel ?? options.Model,
             project.Notes, progress, ct).ConfigureAwait(false);
         memory.StoreAnalysis(analysis);
 
+        // An explicit retranslation must neither replay nor replace automatic translation checkpoints.
+        var task = new StructuredTask(provider, cache: requested is null ? memory : null);
         int completed = 0, consecutiveErrors = 0;
         var byId = work.Select((c, i) => (c.Id, i)).ToDictionary(x => x.Id, x => x.i);
         foreach (var (first, end) in context.Batches())

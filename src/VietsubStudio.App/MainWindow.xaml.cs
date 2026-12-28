@@ -118,6 +118,13 @@ public partial class MainWindow : Window
             await _vm.ImportVietnameseAsync(path, changes => EditDialog.Preview(this, changes));
     }
 
+    private async void History(object sender, RoutedEventArgs e)
+    {
+        Desk.Pause();
+        await _vm.HistoryAsync(items => EditDialog.ChooseRevision(this, items),
+            changes => EditDialog.Preview(this, changes));
+    }
+
     private void PickWhisper(object sender, RoutedEventArgs e)
     {
         if (Choose("Whisper.cpp|whisper-cli.exe") is { } path) _vm.WhisperExe = path;

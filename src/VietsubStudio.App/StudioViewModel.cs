@@ -11,7 +11,7 @@ internal sealed record InputTrack(int? Index, string Label)
     public static InputTrack Describe(Track t) => new(t.Index, $"#{t.Index}   {t.Language}   ·   {t.Codec}   {t.Title}".Trim());
 }
 
-internal sealed class StudioViewModel(IStudioService service) : ObservableModel
+internal sealed partial class StudioViewModel(IStudioService service) : ObservableModel
 {
     private CancellationTokenSource? _job;
     private readonly SemaphoreSlim _writes = new(1, 1);
@@ -323,13 +323,37 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
                     Report(changes.Length == 0 ? "Không có đề xuất mới." : "Đã giữ bản đang biên tập.");
                     return;
                 }
-                SetProject(await service.SaveAsync(draft, ct));
+                SetProject(await service.ApplyPreviewAsync(draft, ct));
                 Editor.Select(scene.First);
                 Page = 2;
                 Report($"Đã áp dụng {changes.Length} thay đổi. Câu khóa được giữ nguyên.");
             }
+            catch
+            {
+                await RefreshAfterFailureAsync(project, usageOnly: true);
+                throw;
+            }
             finally { Consent = false; }
         });
+
+    private async Task RefreshAfterFailureAsync(Project expected, bool usageOnly)
+    {
+        try
+        {
+            var latest = await service.OpenAsync(expected.Video, CancellationToken.None);
+            if (latest == null || latest.ProjectId != expected.ProjectId) return;
+            if (usageOnly)
+            {
+                Project = expected with { Tokens = latest.Tokens, EstimatedUsd = latest.EstimatedUsd };
+                Notify(nameof(Stats));
+            }
+            else SetProject(latest);
+        }
+        catch (Exception)
+        {
+            Report("Không thể tải lại bản lưu sau lỗi. Hãy mở lại phim để kiểm tra tiến độ và chi phí.");
+        }
+    }
 
     private async Task TranslateCoreAsync(string key, string[]? ids, CancellationToken ct)
     {
@@ -345,7 +369,7 @@ internal sealed class StudioViewModel(IStudioService service) : ObservableModel
         }
         catch
         {
-            if (await service.OpenAsync(Video, CancellationToken.None) is { } partial) SetProject(partial);
+            await RefreshAfterFailureAsync(Project, usageOnly: false);
             throw;
         }
         finally { Consent = false; }

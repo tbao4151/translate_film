@@ -150,6 +150,32 @@ public sealed class StudioService : IStudioService
         return Task.FromResult(db.Edit(project));
     }, ct);
 
+    public Task<Project> ApplyPreviewAsync(Project draft, CancellationToken ct) => Queue(() =>
+    {
+        using var db = new FilmStore(Folder(draft.Video), draft.Video);
+        return Task.FromResult(db.Edit(draft, EditKind.Preview));
+    }, ct);
+
+    public Task<RevisionInfo[]> HistoryAsync(Project project, CancellationToken ct) => Queue(() =>
+    {
+        using var db = new FilmStore(Folder(project.Video), project.Video);
+        return Task.FromResult(db.History(project, ct));
+    }, ct);
+
+    public Task<Project> PreviewRevisionAsync(Project project, long revision, CancellationToken ct) =>
+        ReadRevisionAsync(project, revision, false, ct);
+
+    public Task<Project> RestoreRevisionAsync(Project project, long revision, CancellationToken ct) =>
+        ReadRevisionAsync(project, revision, true, ct);
+
+    private Task<Project> ReadRevisionAsync(Project project, long revision, bool apply, CancellationToken ct) => Queue(() =>
+    {
+        using var db = new FilmStore(Folder(project.Video), project.Video);
+        var prior = db.ReadRevision(project, revision, ct);
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(apply ? db.Edit(prior, EditKind.Restore) : prior);
+    }, ct);
+
     public Task<Project> TranslateAsync(Project project, TranslationOptions options, string apiKey,
         IProgress<JobProgress>? progress, CancellationToken ct, string[]? ids = null) =>
         TranslateCoreAsync(project, options, apiKey, progress, ct, ids, false);

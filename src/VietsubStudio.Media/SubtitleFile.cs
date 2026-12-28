@@ -10,6 +10,17 @@ internal static partial class SubtitleFile
     [GeneratedRegex(@"^(\d{1,6}):([0-5]\d):([0-5]\d)[,.](\d{2,3})$", RegexOptions.CultureInvariant)]
     private static partial Regex Clock();
 
+    // An arrow in dialogue is ordinary text. A new timing line inside a cue is ambiguous.
+    [GeneratedRegex(@"^[^\S\r\n]*\d+:\d+:\d+(?:[,.]\d+)?[^\S\r\n]*-->[^\S\r\n]*\d+:\d+:\d+",
+        RegexOptions.Multiline | RegexOptions.NonBacktracking)]
+    private static partial Regex EmbeddedTiming();
+
+    private static void ValidateSrtDialogue(string text)
+    {
+        if (text.Contains("-->", StringComparison.Ordinal) && EmbeddedTiming().IsMatch(Tags().Replace(text, "")))
+            throw new InvalidDataException("Lời SRT chứa dòng giống mốc thời gian. Kiểm tra nội dung và dòng trống giữa các câu.");
+    }
+
     [GeneratedRegex(@"</?(?:i|u|b|s|font)(?:\s[^>]*)?>|\{\\[^}]*\}", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex Tags();
 
@@ -68,11 +79,10 @@ internal static partial class SubtitleFile
             if (times.Length != 2) throw new InvalidDataException($"Sai cấu trúc SRT tại câu {cues.Count + 1}.");
             var lines = new List<string>();
             while (reader.ReadLine() is { } part && !string.IsNullOrWhiteSpace(part))
-            {
-                if (part.Contains("-->", StringComparison.Ordinal)) throw new InvalidDataException("SRT thiếu dòng trống giữa các câu.");
                 lines.Add(part.Trim());
-            }
-            Add(times[0], times[1], string.Join('\n', lines));
+            string dialogue = string.Join('\n', lines);
+            ValidateSrtDialogue(dialogue);
+            Add(times[0], times[1], dialogue);
         }
         return [.. cues.OrderBy(c => c.StartMs)];
     }
@@ -136,6 +146,7 @@ internal static partial class SubtitleFile
             }
             else
             {
+                ValidateSrtDialogue(text);
                 result.AppendLine((++index).ToString(CultureInfo.InvariantCulture))
                     .AppendLine($"{Time(cue.StartMs, false)} --> {Time(cue.EndMs, false)}")
                     .AppendLine(text.ReplaceLineEndings()).AppendLine();

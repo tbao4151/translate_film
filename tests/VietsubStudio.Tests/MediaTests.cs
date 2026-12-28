@@ -9,6 +9,40 @@ public sealed class MediaTests
     private readonly MediaEngine engine = new();
 
     [Fact]
+    public void SrtRoundTripPreservesLiteralArrowsAndTiming()
+    {
+        Cue[] cues = [
+            new("a", 123, 2001, "左 --> 右", "Rẽ --> phải\n--> Đi tiếp"),
+            new("b", 3080, 4200, "慢点", "Từ 00:00:03,080 --> 00:00:04,200")
+        ];
+        string data = SubtitleFile.Format(cues, Landscape, new(Bilingual: true), false);
+        var parsed = SubtitleFile.Parse(data, false, "srt");
+        Assert.Equal(cues.Length, parsed.Length);
+        for (int i = 0; i < cues.Length; i++)
+        {
+            Assert.Equal(cues[i].StartMs, parsed[i].StartMs);
+            Assert.Equal(cues[i].EndMs, parsed[i].EndMs);
+            Assert.Equal(cues[i].Vietnamese + "\n" + cues[i].Chinese, parsed[i].Chinese);
+        }
+    }
+
+    [Theory]
+    [InlineData("2\n00:00:02,000 --> 00:00:03,000")]
+    [InlineData("   0:00:02.00-->0:00:03.00")]
+    [InlineData("<i>00:00:02,000 --> 00:00:03,000</i>")]
+    public void AdditionalTimingLineInSrtDialogueIsRejectedOnReadAndWrite(string timing)
+    {
+        string text = $"Đi thôi\n{timing}\nChờ tôi";
+        var cue = new Cue("a", 0, 1000, "走吧", text);
+        Assert.Throws<InvalidDataException>(() =>
+            SubtitleFile.Parse("1\n00:00:00,000 --> 00:00:01,000\n" + text, false, "srt"));
+        Assert.Throws<InvalidDataException>(() => SubtitleFile.Format([cue], Landscape, new(), false));
+        Assert.Throws<InvalidDataException>(() => SubtitleFile.Format(
+            [cue with { Chinese = text, Vietnamese = "Đi thôi" }], Landscape, new(Bilingual: true), false));
+        Assert.Equal(text, cue.Vietnamese);
+    }
+
+    [Fact]
     public void ParseSrtHandlesWhisperZeroIndexAndPreservesMultiline()
     {
         var cues = SubtitleFile.Parse("0\r\n01:02:03,004 --> 01:02:03,405\r\n<i>你好</i>\r\n再见\r\n", false, "whisper:1");

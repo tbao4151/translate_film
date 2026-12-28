@@ -12,7 +12,7 @@ internal sealed record Digest(string Summary);
 internal sealed record Line(string Id, string Text, string Issue);
 internal sealed record Lines(Line[] Rows);
 
-internal sealed class StructuredTask(ITextProvider provider, IFilmMemory memory)
+internal sealed class StructuredTask(ITextProvider provider, IFilmMemory? cache)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -68,7 +68,7 @@ internal sealed class StructuredTask(ITextProvider provider, IFilmMemory memory)
         }
 
         ct.ThrowIfCancellationRequested();
-        var cached = memory.Find(key);
+        var cached = cache?.Find(key);
         if (cached != null)
         {
             try { return Read(cached); }
@@ -81,7 +81,7 @@ internal sealed class StructuredTask(ITextProvider provider, IFilmMemory memory)
             {
                 string response = await provider.GenerateAsync(model, instruction, input, schema, ct).ConfigureAwait(false);
                 T result = Read(response);
-                memory.Remember(key, response);
+                cache?.Remember(key, response);
                 return result;
             }
             catch (Exception e) when (e is JsonException or InvalidDataException)

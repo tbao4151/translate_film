@@ -1,4 +1,12 @@
-# Báo cáo kiểm thử — Vietsub Studio 2.1.0 RC1
+# Báo cáo kiểm thử Vietsub Studio
+
+## Windows .NET 10 và bộ cài thử nghiệm
+
+Tại `757728c`, [CI với Whisper](https://github.com/tbao4151/translate_film/actions/runs/52340966637) có **102 đạt, 0 lỗi, 0 bỏ qua**. Mẫu AISHELL-1 tạo 3 câu trong 24,352 giây nhận diện, CER 10/38. [CI của PR](https://github.com/tbao4151/translate_film/actions/runs/52340974409) đạt 101, 0 lỗi, bỏ qua 1 phép thử Whisper. Cả hai kiểm tra đóng gói x64, nhập lời Việt, xem trước, hủy, áp dụng và xuất. Đã đối chiếu ảnh hai giao diện màu và trang biên tập với clip tổng hợp. Chưa khẳng định MediaElement phát liên tục trên runner.
+
+Trên Windows cá nhân, `dotnet publish src/VietsubStudio.App/VietsubStudio.App.csproj -c Release -r win-x64 --self-contained true` với thư mục xuất riêng và tắt PDB. Kiểm tra danh sách tệp và giấy phép, mở VietsubStudio.exe bằng Start-Process, cửa sổ phản hồi và đóng bình thường với mã 0. Dùng ISCC 7.1.1 với `installer/VietsubStudio.iss` tạo bộ cài thử nghiệm chưa ký. Không cài lên máy cá nhân.
+
+Sau khi thêm lịch sử, kiểm tra nguồn, dịch lại và xử lý SRT, `dotnet build VietsubStudio.sln -c Release --no-restore -warnaserror` đạt, 0 cảnh báo. Lượt `dotnet test -c Release --no-build --logger "trx;LogFileName=complete.trx" --results-directory artifacts/results` trên máy bị Windows Application Control chặn DLL kiểm thử (0x800711C7), 0 bài được phát hiện. Các lần thử riêng nhóm media (8 lỗi) và nhóm dịch (17 lỗi mỗi lần) cũng bị chặn tải DLL. Cần kiểm tra TRX trên CI. Không gọi API thật.
 
 ## Mốc đối chiếu 28/12/2026 · e4b787a
 
@@ -12,9 +20,7 @@ Trong PowerShell dùng Python của `.venv` và `$env:PYTHONUTF8=1`. Kiểm tra 
 
 **158 đạt, 0 lỗi, 0 bỏ qua**, 34,776 giây. Có Chrome thật với video tổng hợp, FFmpeg và Tk, dùng model giả lập. Không kiểm thử YouTube. Các mục lịch sử bên dưới phản ánh môi trường từng lần chạy.
 
-## Môi trường ban đầu
-
-### Kiểm tra ban đầu bản .NET trên Windows
+## Kiểm tra ban đầu bản .NET trên Windows
 
 SDK 10.0.405, runtime 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16, SQLitePCLRaw.bundle_winsqlite3 2.1.11, Microsoft.NET.Test.Sdk 18.13.0, xUnit 2.9.3, runner 3.1.5. `dotnet build -c Release -warnaserror` đạt. `dotnet list package --vulnerable --include-transitive` chưa thấy cảnh báo qua NuGet. `dotnet test -c Release --no-build` ở mốc đầu đạt 35/35 bài media và provider, 0 bỏ qua, 0 lỗi. Sau mở rộng, Windows Application Control chặn tải một số DLL chưa ký (0x800711C7), một lượt 29 đạt, 32 lỗi tải DLL, 0 bỏ qua. Lượt không phát hiện được bài nào không tính đạt. Không thay đổi chính sách hệ thống. Không gọi API Gemini thật.
 
@@ -26,7 +32,7 @@ Tại [b2f5287](https://github.com/tbao4151/translate_film/actions/runs/52340340
 
 Lặp lại lệnh Python như trên sau khi bổ sung `benchmarks/measure_asr.py`, `python -m compileall -q -l . benchmarks` đạt, 158/158 đạt, 0 lỗi, 0 bỏ qua, 24,112 giây. Decoder WAV đạt. NumPy 2.5.5, Playwright 1.66.1, Faster Whisper 1.2.1, Torch 2.16.0, Transformers 4.57.6. Với `HF_HUB_OFFLINE=1`, `python smoke_ai.py <mẫu AISHELL 13 giây> --seconds 13 --output <thư mục thử riêng>` đạt 1/1 kỹ thuật với Faster Whisper small và NLLB CPU, 3 cue và MP4, có sai nghĩa. `python benchmarks/measure_asr.py --video <mẫu>` và `--srt <bản nhận diện>` cho các phép đo trong [BENCHMARK.md](BENCHMARK.md). Đã thử trực tiếp FFmpeg trên MP4 mẫu bằng h264_nvenc và libx264, MKV mềm cùng video tổng hợp 5/30/90/121 phút. Không đo nhận diện phim nhiều giờ, CUDA ASR, YouTube hoặc OCR mới.
 
-### Báo cáo cũ
+## Báo cáo cũ
 
 Môi trường: Linux, Python 3.13.5, Tk 8.6, FFmpeg 7.1.5; Xvfb dùng để chạy cửa sổ desktop. Đây không phải kiểm thử trên Windows. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 

@@ -30,7 +30,7 @@ Phim tiếng Trung thuộc nhiều thể loại (người đóng, hoạt hình, 
 
 | Giai đoạn | Đã triển khai trên nhánh | Còn phải nghiệm thu hoặc phát triển |
 |---|---|---|
-| 0–1 | Kiểm kê lịch sử, mốc Python, solution .NET 10, SQLite từng phim, tiến trình nền, revision và khóa | Quản lý danh sách dự án, UI khôi phục revision, diễn tập sự cố nguồn điện và hết đĩa |
+| 0–1 | Kiểm kê lịch sử, mốc Python, solution .NET 10, SQLite từng phim, tiến trình nền, xem trước và khôi phục bản lưu, khóa | Quản lý danh sách dự án, diễn tập sự cố nguồn điện và hết đĩa |
 | 2 | Gemini, OpenAI và OpenRouter qua HTTPS, xác nhận gửi văn bản, kiểm thử hợp đồng, DPAPI cho Gemini | API thật có ngân sách, chọn dịch vụ khác nhau cho từng tác vụ, endpoint ngoài danh sách, streaming khi cần |
 | 3 | FFmpeg, FFprobe, Whisper.cpp CPU, SRT/ASS, track, VAD tùy chọn, bổ sung đoạn thiếu, cảnh báo chồng lấn | OCR .NET và ONNX sau benchmark, cloud ASR, phương ngữ, phân biệt nhạc và giọng, đo chất lượng qua biên đoạn |
 | 4–5 | Tóm tắt nhiều cấp, cảnh theo văn bản, bằng chứng quan hệ có hướng, xác nhận theo thời gian, ba cấu hình dịch, kiểm tra JSON và QC | ID nhân vật xuyên bí danh, diarization, kiểm định toàn phim độc lập, kiểm duyệt ngữ nghĩa đa thể loại |

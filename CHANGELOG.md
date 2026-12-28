@@ -2,6 +2,9 @@
 
 ## Đang phát triển · Windows .NET 10
 
+- Xem trước và khôi phục bản lưu trong Nhật ký, kiểm tra đúng phim và nguồn trước khi lưu, dịch hoặc xuất. Giữ xác nhận khi hoàn tác xóa câu có bằng chứng.
+- Dịch mới khi chủ động chọn lại câu hoặc cảnh, lưu cảnh báo hiệu đính, cập nhật chi phí sau lỗi. Cho phép mũi tên trong thoại SRT và kiểm tra dòng có mốc giả.
+
 - Tách solution WPF khỏi Python, thêm kiểm tra phần cứng, lưu dự án SQLite, checkpoint, bảo vệ khóa Gemini qua DPAPI.
 - Nhận diện tiếng Trung cục bộ bằng whisper.cpp, nhập SRT/ASS, chọn track và kiểm tra độ phủ bằng âm thanh tùy chọn.
 - Phân tích theo khối, tóm tắt nhiều cấp, ngữ cảnh theo mốc, xác nhận quan sát và dịch thử cảnh trước khi áp dụng.

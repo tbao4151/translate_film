@@ -1,10 +1,37 @@
 using System.Windows;
 using System.Windows.Controls;
+using VietsubStudio.Core;
 
 namespace VietsubStudio.App;
 
 internal static class EditDialog
 {
+    public static long? ChooseRevision(Window owner, RevisionInfo[] revisions)
+    {
+        static string Label(string kind) => kind switch
+        {
+            "recognize" => "Nạp nguồn tiếng Trung",
+            "translate" => "Dịch tự động",
+            "preview" => "Áp dụng bản dịch thử",
+            "restore" => "Khôi phục",
+            _ => "Biên tập"
+        };
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Chọn bản để so sánh. Khi áp dụng, ứng dụng tạo bản lưu mới, giữ nguyên lịch sử và chi phí đã ghi.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        var list = new ListBox
+        {
+            ItemsSource = revisions.Select(r => $"Bản {r.Id}   ·   {r.CreatedUtc.ToLocalTime():dd/MM/yyyy HH:mm:ss}   ·   {Label(r.Kind)}"),
+            Height = 260, SelectedIndex = 0, Margin = new Thickness(0, 12, 0, 0)
+        };
+        panel.Children.Add(list);
+        return Show(owner, "Lịch sử bản lưu của nguồn đang mở", panel, "Xem trước") && list.SelectedIndex >= 0
+            ? revisions[list.SelectedIndex].Id : null;
+    }
+
     public static string[]? Ask(Window owner, string title, string hint, params (string Label, string Text)[] fields)
     {
         var panel = new StackPanel();

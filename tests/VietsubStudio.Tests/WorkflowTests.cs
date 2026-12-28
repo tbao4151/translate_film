@@ -92,12 +92,122 @@ public sealed class WorkflowTests : IDisposable
         var unchanged = (await service.OpenAsync(Video, default))!;
         Assert.Equal(reviewed.Revision, unchanged.Revision);
         Assert.Equal("Bản cũ", unchanged.Cues[1].Vietnamese);
-        var saved = await service.SaveAsync(preview, default);
+        var saved = await service.ApplyPreviewAsync(preview, default);
         Assert.Equal("Xin chào!", saved.Cues[1].Vietnamese);
         var retimed = await service.SaveAsync(saved with { Cues = [saved.Cues[0], locked] }, default);
         Assert.Empty(retimed.Scenes);
         Assert.Empty(retimed.Confirmed);
         Assert.Empty(retimed.Summary);
+        var undo = await service.SaveAsync(retimed with { Cues = saved.Cues }, default);
+        Assert.Equal(evidence, Assert.Single(undo.Confirmed));
+        var restored = await service.RestoreRevisionAsync(undo, reviewed.Revision, default);
+        Assert.Equal(reviewed.Confirmed, restored.Confirmed);
+        Assert.Equal(reviewed.Cues, restored.Cues);
+    }
+
+    [Fact]
+    public async Task ReplacingVideoWithAnotherProjectAtSameRevisionCannotWriteOrSendItsText()
+    {
+        var first = await Start();
+        File.SetLastWriteTimeUtc(Video, File.GetLastWriteTimeUtc(Video).AddHours(-1));
+        await File.WriteAllTextAsync(Srt, "1\n00:00:00,000 --> 00:00:00,940\n再见\n");
+        var service = Service();
+        var second = await service.RecognizeAsync(Video, new(-1, "", "", Srt), null, default);
+        Assert.Equal(first.Revision, second.Revision);
+        Assert.NotEqual(first.ProjectId, second.ProjectId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(first with { Notes = "stale" }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.TranslateAsync(first, Standard, "", null, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.HistoryAsync(first, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExportAsync(first,
+            Path.Combine(scratch.Path, "wrong.srt"), new(), default));
+        Assert.Empty(provider.Models);
+        var reloaded = (await service.OpenAsync(Video, default))!;
+        Assert.Equal(second.Cues, reloaded.Cues);
+        Assert.Empty(reloaded.Notes);
+    }
+
+    [Fact]
+    public async Task RevisionPreviewAndRestoreKeepUsageAndAppendHistoryAcrossReopens()
+    {
+        var service = Service();
+        var original = await Start();
+        var translated = await service.TranslateAsync(original, Standard, "", null, default);
+        var replacement = new Cue("inserted", 1150, 1340, "", "Thêm", Origin: "manual");
+        var edited = await service.SaveAsync(translated with
+        {
+            Notes = "Ghi chú",
+            Cues = [translated.Cues[0] with { EndMs = 880 }, replacement, translated.Cues[2]]
+        }, default);
+        var history = await service.HistoryAsync(edited, default);
+        Assert.Equal(translated.Revision, history.First().Id);
+        Assert.Equal(original.Revision, history.Last().Id);
+        Assert.All(history, item => Assert.Equal(DateTimeKind.Utc, item.CreatedUtc.Kind));
+        var preview = await Service().PreviewRevisionAsync(edited, original.Revision, default);
+        Assert.Equal(original.Cues, preview.Cues);
+        Assert.Empty(preview.Notes);
+        Assert.Equal(edited.Revision, (await service.OpenAsync(Video, default))!.Revision);
+        var restored = await Service().RestoreRevisionAsync(edited, original.Revision, default);
+        Assert.True(restored.Revision > edited.Revision);
+        Assert.Equal(edited.Tokens, restored.Tokens);
+        Assert.Equal(edited.EstimatedUsd, restored.EstimatedUsd);
+        Assert.Equal(original.Cues, restored.Cues);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RestoreRevisionAsync(edited, translated.Revision, default));
+        var undo = await Service().RestoreRevisionAsync(restored, edited.Revision, default);
+        Assert.Equal(edited.Cues, undo.Cues);
+        Assert.Equal(edited.Notes, undo.Notes);
+        Assert.Equal(translated.Cues, (await Service().PreviewRevisionAsync(undo, translated.Revision, default)).Cues);
+    }
+
+    [Fact]
+    public async Task HistoryBlocksLockedChangesAndCrossSourceRestore()
+    {
+        var service = Service();
+        var original = await Start();
+        var locked = await service.SaveAsync(original with
+        {
+            Cues = [original.Cues[0] with { Vietnamese = "Đã xác nhận", Locked = true }, .. original.Cues[1..]]
+        }, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RestoreRevisionAsync(locked, original.Revision, default));
+        Assert.Equal(locked.Cues, (await service.OpenAsync(Video, default))!.Cues);
+        await File.WriteAllTextAsync(Srt, "1\n00:00:00,000 --> 00:00:00,940\n你好\n");
+        var other = await service.RecognizeAsync(Video, new(-1, "", "", Srt), null, default);
+        Assert.Empty(await service.HistoryAsync(other, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RestoreRevisionAsync(other, original.Revision, default));
+    }
+
+    [Fact]
+    public async Task PreviewPersistsReviewWarningAndCannotChangeSource()
+    {
+        var service = Service();
+        var input = await Start(1);
+        var proposal = input.Cues[0] with { Vietnamese = "Xin chào!", Issue = "Kiểm tra xưng hô" };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ApplyPreviewAsync(input with { Cues = [proposal with { Chinese = "改" }] }, default));
+        var result = await service.ApplyPreviewAsync(input with { Cues = [proposal] }, default);
+        Assert.Equal(proposal, Assert.Single(result.Cues));
+        Assert.Equal(input.Cues, (await service.PreviewRevisionAsync(result, input.Revision, default)).Cues);
+    }
+
+    [Fact]
+    public async Task FailedPreviewRefreshesUsageWithoutReplacingEditedText()
+    {
+        var service = Service();
+        var initial = await service.TranslateAsync(await Start(), Standard, "", null, default);
+        var vm = new App.StudioViewModel(service);
+        await vm.OpenAsync(Video);
+        vm.Model = "test";
+        vm.ConfirmedFree = true;
+        vm.Consent = true;
+        provider.FailAt = provider.Inputs.Count + 1;
+        await vm.PreviewSceneAsync("test", Assert.Single(vm.Film.Scenes), _ => throw new InvalidOperationException());
+        Assert.False(vm.Consent);
+        Assert.Equal(initial.Cues, vm.Project!.Cues);
+        Assert.Equal(initial.Revision, vm.Project.Revision);
+        Assert.True(vm.Project.Tokens > initial.Tokens, vm.Status);
+        Assert.Equal((await service.OpenAsync(Video, default))!.EstimatedUsd, vm.Project.EstimatedUsd);
     }
 
     [Fact]

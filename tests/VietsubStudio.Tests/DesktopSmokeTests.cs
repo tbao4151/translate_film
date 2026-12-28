@@ -6,10 +6,11 @@ using System.Windows.Threading;
 using VietsubStudio.App;
 using VietsubStudio.Infrastructure;
 using VietsubStudio.Media;
+using Xunit.Abstractions;
 
 namespace VietsubStudio.Tests;
 
-public sealed class DesktopSmokeTests
+public sealed class DesktopSmokeTests(ITestOutputHelper log)
 {
     [Fact]
     public async Task RealWindowImportsEditsAutosavesReopensAndExports()
@@ -91,9 +92,9 @@ public sealed class DesktopSmokeTests
                             view.PlayButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await WaitUntil(() => view.Seek.Value > 3100);
                             view.Pause();
-                            Console.WriteLine("MediaElement playback advanced with audio and video streams.");
+                            log.WriteLine("MediaElement playback advanced with audio and video streams.");
                         }
-                        else Console.WriteLine("MediaElement playback unavailable. Frame preview verified.");
+                        else log.WriteLine("MediaElement playback unavailable. Frame preview verified.");
                         await vm.OpenAsync(video);
                         Assert.Equal("Hôm nay đi đâu?", vm.Project!.Cues[1].Vietnamese);
                         await vm.ExportAsync(output);
@@ -106,6 +107,16 @@ public sealed class DesktopSmokeTests
                         await vm.ImportVietnameseAsync(existing, changes => changes.Length == 1);
                         Assert.Equal("Chào nhé!", vm.Project.Cues[0].Vietnamese);
                         Assert.Equal("Hôm nay đi đâu?", vm.Project.Cues[1].Vietnamese);
+                        long importedRevision = vm.Project.Revision;
+                        await vm.HistoryAsync(items => items[0].Id, _ => false);
+                        Assert.Equal(importedRevision, vm.Project.Revision);
+                        await vm.HistoryAsync(items => items[0].Id,
+                            changes => changes.Length == 1 && changes[0].Contains("Chào buổi sáng."));
+                        Assert.True(vm.Project.Revision > importedRevision, vm.Status);
+                        Assert.Equal("Chào buổi sáng.", vm.Project.Cues[0].Vietnamese);
+                        await vm.OpenAsync(video);
+                        await vm.HistoryAsync(_ => importedRevision, _ => true);
+                        Assert.Equal("Chào nhé!", vm.Project!.Cues[0].Vietnamese);
                         Assert.Contains("Chào buổi sáng.", await File.ReadAllTextAsync(output));
                         window.Close();
                         await WaitUntil(() => !window.IsVisible);

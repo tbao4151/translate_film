@@ -6,7 +6,7 @@ using VietsubStudio.Core;
 namespace VietsubStudio.Infrastructure;
 
 // One short-lived connection per operation, owned by the background job. Never hold a transaction over HTTP.
-internal sealed class FilmStore : IDisposable, IFilmMemory
+internal sealed partial class FilmStore : IDisposable, IFilmMemory
 {
     private readonly SqliteConnection db;
     private readonly FileStream lease;
@@ -156,6 +156,7 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
         if (key != null) Touch();
         return new(video, info, cues.ToArray(), revision, notes, summary, tokens, cost)
         {
+            ProjectId = Path.GetFileName(directory) + "/" + source,
             Scenes = Memory<Scene>("scenes"),
             Facts = Memory<Fact>("facts"),
             Confirmed = Memory<Fact>("confirmed")
@@ -171,7 +172,7 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
     public Project Require(Project expected)
     {
         var saved = Open();
-        if (saved == null || saved.Revision != expected.Revision)
+        if (saved == null || saved.ProjectId != expected.ProjectId || saved.Revision != expected.Revision)
             throw new InvalidOperationException("Bản dự án đã thay đổi. Hãy mở lại phim trước khi lưu.");
         return saved;
     }
@@ -217,26 +218,31 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
                 .Append(qc).Where(s => s.Length > 0)) };
     }
 
-    public Project Edit(Project edit)
+    public Project Edit(Project edit, EditKind kind = EditKind.Manual)
     {
         var saved = Require(edit);
         SubtitleQuality.Validate(edit.Cues, saved.Info.DurationMs);
         if (edit.Notes.Length > 4000) throw new InvalidDataException("Ghi chú tối đa 4000 ký tự.");
         var byId = edit.Cues.ToDictionary(c => c.Id);
+        bool keepIssues = kind != EditKind.Manual;
+        if (kind == EditKind.Preview && (edit.Notes != saved.Notes || !edit.Confirmed.SequenceEqual(saved.Confirmed) ||
+            edit.Cues.Length != saved.Cues.Length || edit.Cues.Where((c, i) =>
+                c with { Vietnamese = saved.Cues[i].Vietnamese, Issue = saved.Cues[i].Issue } != saved.Cues[i]).Any()))
+            throw new InvalidOperationException("Bản dịch thử đã làm thay đổi nguồn.");
         foreach (var old in saved.Cues.Where(c => c.Locked))
             if (!byId.TryGetValue(old.Id, out var next) || next with { Locked = true, Issue = old.Issue } != old)
                 throw new InvalidOperationException("Hãy mở khóa câu trước khi thay đổi.");
         var changes = saved.Cues.Where(c => !byId.TryGetValue(c.Id, out var next)
-            || c != next with { Issue = c.Issue }).ToArray();
+            || c != (keepIssues ? next : next with { Issue = c.Issue })).ToArray();
         var added = byId.Keys.Except(current.Keys).ToArray();
         bool timelineChanged = added.Length > 0 || changes.Any(c => !byId.TryGetValue(c.Id, out var next)
             || next.StartMs != c.StartMs || next.EndMs != c.EndMs || next.Chinese != c.Chinese);
-        var confirmed = edit.Confirmed.Where(f => byId.ContainsKey(f.EvidenceId)).ToArray();
-        if (confirmed.Any(f => !saved.Facts.Contains(f) && !saved.Confirmed.Contains(f)))
+        if (kind != EditKind.Restore && edit.Confirmed.Any(f => !saved.Facts.Contains(f) && !saved.Confirmed.Contains(f)))
             throw new InvalidOperationException("Không thể xác nhận thông tin thiếu bằng chứng.");
+        var (confirmed, suspended) = KeepEvidence(edit, byId, kind);
         if (changes.Length == 0 && added.Length == 0 && edit.Notes == saved.Notes &&
             confirmed.SequenceEqual(saved.Confirmed)) return saved;
-        if ((long)Scalar("SELECT COUNT(*) FROM Revisions WHERE source=$p0 AND kind='edit'", source)! == 0)
+        if (keepIssues || (long)Scalar("SELECT COUNT(*) FROM Revisions WHERE source=$p0 AND kind='edit'", source)! == 0)
             Backup();
         Atomic(() =>
         {
@@ -245,7 +251,7 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
             for (int i = 0; i < edit.Cues.Length; i++)
             {
                 var item = edit.Cues[i];
-                var cue = current.TryGetValue(item.Id, out var previous)
+                var cue = keepIssues ? item : current.TryGetValue(item.Id, out var previous)
                     && previous == item with { Locked = previous.Locked, Issue = previous.Issue }
                     ? item with { Issue = previous.Issue } : WithIssue(edit.Cues, i);
                 if (cue != saved.Cues.ElementAtOrDefault(i)) Put(cue, i);
@@ -257,7 +263,9 @@ internal sealed class FilmStore : IDisposable, IFilmMemory
                 Execute("UPDATE Projects SET summary='' WHERE source=$p0", source);
             }
             Execute("INSERT OR REPLACE INTO FilmMemory VALUES($p0,'confirmed',$p1)", source, JsonSerializer.Serialize(confirmed));
-            Advance("edit", JsonSerializer.Serialize(new { previous = changes, added, saved.Notes, saved.Confirmed }));
+            Execute("INSERT OR REPLACE INTO FilmMemory VALUES($p0,'suspended',$p1)", source, JsonSerializer.Serialize(suspended));
+            var label = kind switch { EditKind.Restore => "restore", EditKind.Preview => "preview", _ => "edit" };
+            Advance(label, JsonSerializer.Serialize(new RevisionDelta(changes, added, saved.Notes, saved.Confirmed, Ties(saved.Cues))));
         });
         return Open()!;
     }

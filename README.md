@@ -6,6 +6,10 @@ Chạy song song với Python 2.1.0 RC1. Không cần Python, pip, Ollama hoặc
 
 Đã có phụ đề Việt trong bản Python thì xem [nhập bản đã biên tập](MIGRATION.md). Xem [kết quả đối chiếu nhận diện](BENCHMARK.md) và [lịch sử thay đổi](CHANGELOG.md).
 
+![Biên tập trên Windows với video thử, lời Trung, lời Việt và mốc thời gian](screenshots/08-studio-bien-tap.png)
+
+Ảnh chụp WPF với dữ liệu tổng hợp. Xem trang chọn nguồn ở [chế độ tối](screenshots/06-studio.png) và [chế độ sáng](screenshots/07-studio-sang.png).
+
 ### Chạy từ mã nguồn
 
 Windows x64, .NET 10 SDK và FFmpeg/FFprobe đầy đủ trong PATH. Kiểm tra bằng PowerShell trong thư mục gốc. Các script tải model cần mạng. Nếu máy không cho chạy script, dùng gói công cụ đã được quản trị viên phê duyệt và chọn đường dẫn model trong ứng dụng.
@@ -33,6 +37,10 @@ Nhập SRT/ASS hoặc track văn bản không cần tải model. Nhận diện g
 6. **Xuất kết quả** ra tên tệp mới. SRT, ASS, MP4 gắn chữ hoặc MKV có track ASS, tùy chọn song ngữ. Phải nhập đủ lời Việt. MP4 dùng AAC, tùy chọn NVENC hoặc x264 dự phòng, cỡ chữ 18–64, dải đen đáy 0–40% mặc định tắt. MKV giữ luồng hình và âm thanh. Không có inpainting.
 
 **Nhập lời Việt** nhận SRT hoặc ASS sau khi nạp nguồn Trung. Chỉ áp dụng sau khi xem trước. Câu phải khớp duy nhất cả hai mốc và chưa khóa. Kiểm tra câu còn trống nếu bản cũ có chỉnh timeline hoặc chứa nhãn chưa dịch.
+
+**Nhật ký → Lịch sử bản lưu** cho phép xem lại phiên bản của nguồn đang mở, kể cả sau khi đóng ứng dụng. Chọn bản, kiểm tra các câu, ghi chú và xác nhận sẽ đổi, sau đó bấm **Áp dụng** để ghi thành bản mới. Nếu bản cũ làm thay đổi câu đang khóa, ứng dụng dừng khôi phục. Hãy kiểm tra câu đó trước khi mở khóa. Chi phí đã ghi và lịch sử vẫn được giữ. Khi thay đổi lời Trung hoặc mốc thời gian, cần phân tích lại ngữ cảnh.
+
+Khi chọn **Dịch lại** hoặc **Dịch thử và xem trước**, ứng dụng gửi yêu cầu dịch mới cho các câu đã chọn, kể cả khi đã có bản dịch trong bộ nhớ đệm. Lượt này có thể tính phí. Chọn **Dịch các câu trống** khi muốn tiếp tục lượt tự động bị gián đoạn.
 
 Nếu trình phát Windows chưa giải mã được hình, khi dừng tua ứng dụng thử lấy khung hình bằng FFmpeg. Chế độ này chỉ xem từng ảnh, không phát âm thanh. Để xem liên tục, kiểm tra codec Windows và thử MP4 H.264/AAC.
 
@@ -331,6 +339,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Khôi phục bản lưu có xem trước, bảo vệ nguồn đã mở, dịch mới khi chọn câu hoặc cảnh, giữ cảnh báo và sửa nhập lại SRT. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Nhập SRT/ASS Việt theo cặp mốc duy nhất, xem trước bản nhập, lấy khung hình khi trình phát chưa sẵn sàng, thêm công cụ đo CER. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Xác nhận thông tin nhân vật theo mốc, xem trước thay đổi theo cảnh, chọn Gemini, OpenAI hoặc OpenRouter với khóa và ngân sách riêng. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Bổ sung kiểm tra độ phủ lời thoại bằng ASR, chẩn đoán phần cứng, sửa tương phản tab và tiêu đề, thêm phép thử nhận diện thật qua .NET. | Xem TEST_REPORT.md, chưa phát hành. |
