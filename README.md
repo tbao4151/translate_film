@@ -19,6 +19,8 @@ dotnet run --project src/VietsubStudio.App -c Release --no-build
 
 Nhập SRT/ASS hoặc track văn bản không cần tải model. Nhận diện giọng nói dùng [whisper.cpp](https://github.com/ggml-org/whisper.cpp) tích hợp trong FFmpeg khi để trống đường dẫn CLI. Nếu FFmpeg thiếu bộ lọc whisper, chọn whisper-cli.exe tin cậy. Script tải trọng số base đa ngôn ngữ và Silero VAD vào `%LOCALAPPDATA%\VietsubStudio\models`, kiểm tra SHA-256. Có thể dùng `-Size small` rồi chọn lại model. ASR dùng CPU. Không dùng model chỉ có tiếng Anh.
 
+Đóng gói chạy độc lập bằng `.\scripts\publish.ps1` hoặc thêm `-Installer` khi có Inno Setup 7. Xem [hướng dẫn bộ cài và giấy phép](installer/NOTICE.md). Bản phát triển chưa ký số, không chứa FFmpeg hoặc trọng số AI. Chạy kiểm thử với `dotnet test VietsubStudio.sln -c Release`. Để thử thêm giọng nói thật, chạy `.\scripts\whisper-smoke.ps1` sau khi tải model rồi chạy lại kiểm thử trong cùng phiên PowerShell.
+
 ### Từ phim đến phụ đề
 
 1. **Mở video** MP4, MKV, MOV, AVI, WEBM hoặc TS cục bộ. Chọn đúng luồng tiếng Trung ở **Nguồn phim**. Không có chữ Trung thì giữ lựa chọn nhận diện giọng nói. Nếu chọn cả tệp và track, SRT/ASS ngoài được ưu tiên. Track có thể thiếu lời thoại. Tệp nhập cần UTF-8, đúng thời lượng và không chồng lấn.
@@ -321,6 +323,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Thêm kiểm thử Windows và quy trình đóng gói tự chứa .NET cho Windows x64. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | WPF có hai giao diện, biên tập cùng video, kiểm tra lỗi, khóa câu, tự lưu và thiết lập Gemini. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Phân tích nhiều cấp, ngữ cảnh theo mốc tiết lộ, sửa có chọn lọc, QC, SQLite và khôi phục. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | FFprobe, Whisper.cpp cục bộ, checkpoint từng đoạn, nhập SRT/ASS hoặc track và xuất SRT/ASS/MP4/MKV. | Xem TEST_REPORT.md, chưa phát hành. |
