@@ -15,6 +15,7 @@ public partial class EditorView : UserControl
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(48) };
     private bool _playing, _ready, _syncing, _selecting;
     private long _position;
+    private readonly PlaybackStart _start = new();
     private CancellationTokenSource? _frameRequest;
     private (long Start, long End)? _segment;
     public event EventHandler? TranslateSelected;
@@ -141,7 +142,13 @@ public partial class EditorView : UserControl
     {
         if (_playing && _ready)
         {
-            _position = (long)Player.Position.TotalMilliseconds;
+            long actual = (long)Player.Position.TotalMilliseconds;
+            // MediaElement can reset a paused seek to zero on its first Play.
+            // Wait for the clock to start and reapply the target at most once.
+            var start = _start.Observe(actual, Environment.TickCount64);
+            if (start == StartAction.Retry) Player.Position = TimeSpan.FromMilliseconds(_position);
+            if (start != StartAction.Follow) return;
+            _position = actual;
             if (_segment is { } segment && _position >= segment.End)
             {
                 if (Loop.IsChecked == true) SeekTo(segment.Start);
@@ -166,6 +173,7 @@ public partial class EditorView : UserControl
     private void SeekTo(long time)
     {
         _position = Math.Clamp(time, 0, (long)Seek.Maximum);
+        if (_playing) _start.Arm(_position, Environment.TickCount64);
         if (_ready) Player.Position = TimeSpan.FromMilliseconds(_position);
         else RequestStill();
         if (!_playing) UpdatePlayback();
@@ -191,6 +199,8 @@ public partial class EditorView : UserControl
         if (!_ready) return;
         ApplySpeed();
         Player.Play();
+        _start.Arm(_position, Environment.TickCount64);
+        if (_position > 0) Player.Position = TimeSpan.FromMilliseconds(_position);
         _playing = true;
         PlayButton.Content = "Tạm dừng";
     }

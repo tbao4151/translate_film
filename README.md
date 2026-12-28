@@ -44,6 +44,8 @@ Khi chọn **Dịch lại** hoặc **Dịch thử và xem trước**, ứng dụ
 
 Nếu trình phát Windows chưa giải mã được hình, khi dừng tua ứng dụng thử lấy khung hình bằng FFmpeg. Chế độ này chỉ xem từng ảnh, không phát âm thanh. Để xem liên tục, kiểm tra codec Windows và thử MP4 H.264/AAC.
 
+Nếu Windows báo mã `0x800711C7`, chính sách máy đã chặn một thành phần chưa ký. Giữ nguyên chính sách bảo vệ và sử dụng bản được quản trị viên cho phép. Có thể tiếp tục dùng Python trong thời gian chờ bản Windows được ký. Kiểm thử cài và gỡ trên máy ảo CI chưa bao quát mọi chính sách máy cá nhân.
+
 Trong **Bộ nhớ phim → Nhân vật và sự kiện**, chọn một quan sát rồi bấm **Đến câu** để đối chiếu nguồn. Xác nhận hoặc bỏ xác nhận cho những lần dịch sau từ mốc có bằng chứng. Phần trăm do AI tự đánh giá. **Cảnh → Dịch thử và xem trước** cần xác nhận dịch vụ và ngân sách trước. So sánh lời cũ và mới, chỉ ghi thay đổi khi bấm Áp dụng. Từ chối vẫn có thể tốn phí API. Câu khóa luôn được giữ nguyên. Đổi timeline làm ẩn phân tích cũ đến khi chạy phân tích trong lượt dịch kế tiếp.
 
 Chưa tích hợp OCR, YouTube, cloud ASR hoặc TTS vào bản .NET. Xem phần Python cho OCR và công cụ cũ. Không nhập trực tiếp DB hoặc checkpoint giữa hai phiên bản.
@@ -339,6 +341,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Giữ mốc tua khi bắt đầu phát, thử lại một lần nếu đồng hồ trình phát quay về đầu phim. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Thêm kiểm tra cài đặt, khởi động, gỡ cài đặt và bảo toàn tệp dự án thử trên Windows CI. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Khôi phục bản lưu có xem trước, bảo vệ nguồn đã mở, dịch mới khi chọn câu hoặc cảnh, giữ cảnh báo và sửa nhập lại SRT. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Nhập SRT/ASS Việt theo cặp mốc duy nhất, xem trước bản nhập, lấy khung hình khi trình phát chưa sẵn sàng, thêm công cụ đo CER. | Xem TEST_REPORT.md, chưa phát hành. |

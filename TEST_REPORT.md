@@ -1,5 +1,13 @@
 # Báo cáo kiểm thử Vietsub Studio
 
+## Mốc 29/12/2026 · kiểm tra phục hồi, bộ cài và tua
+
+Tại `6295bae`, [Windows CI có Whisper](https://github.com/tbao4151/translate_film/actions/runs/52342139181) đạt **115/115**, 0 lỗi, 0 bỏ qua. [CI của PR](https://github.com/tbao4151/translate_film/actions/runs/52342146404) đạt 114, 0 lỗi, bỏ qua 1 bài Whisper. Windows 2025 VS2026, SDK 10.0.405, FFmpeg full 9.1. Lệnh `dotnet build VietsubStudio.sln -c Release -warnaserror`, `dotnet test VietsubStudio.sln -c Release --no-build --logger "trx;LogFileName=studio.trx" --results-directory artifacts/results`. Có kiểm tra khôi phục sau mở lại, giữ xác nhận sau khi hoàn tác, từ chối sai nguồn, dịch lại, chi phí sau lỗi, SRT và WPF. Nhận diện 3 câu trong 25,066 giây, CER 10/38. TRX xác nhận đã dùng khung hình FFmpeg vì thiếu phát MediaElement trên runner. `scripts/verify-installer.ps1` đã cài theo tài khoản, kiểm tra lối tắt và mục gỡ, mở ứng dụng WPF, đóng mã 0, gỡ và giữ nguyên tệp đánh dấu trong thư mục dự án. Máy ảo này có sẵn công cụ phát triển.
+
+Máy cục bộ Windows build 26300 chặn `VietsubStudio.dll` chưa ký của gói x64 `6295bae` (Code Integrity 3077, 0x800711C7). Kiểm tra riêng bản `757728c` khởi động được. Dùng UI Automation với comtypes 1.5.1 trong thư mục thử riêng, chỉ điều khiển cửa sổ thử của trình biên tập. Nạp video AISHELL-1 13 giây và SRT bằng hộp thoại, đặt âm lượng về 0. Hai lần tua 3500 ms trước khi phát lần đầu, sau 1,7 giây thanh thời gian chỉ đạt 1662 và 1646 ms. Tua lại ở 6000, 11000, 3800 ms sau khi đã phát hoạt động. Đã sửa bước bắt đầu phát và thêm kiểm tra thời gian. Lệnh build trên máy đạt, 0 cảnh báo. Lượt test cục bộ sau sửa vẫn bị chặn DLL, 0 bài chạy. Chưa kiểm định âm thanh bằng tai.
+
+Mẫu ngoài Git dùng cùng bộ lọc FFmpeg, base và Silero, `benchmarks/measure_asr.py --srt` cho 3 cue và 10/38. Bản Việt mẫu được viết theo lời chuẩn, dùng mốc nhận diện. Đã gắn phụ đề bằng FFmpeg, đọc bằng FFprobe, giải mã hết MP4 H.264/AAC 13 giây và xem khung hình ở giây thứ 5. Không dùng mẫu này để chấm chất lượng dịch của dịch vụ AI.
+
 ## Windows .NET 10 và bộ cài thử nghiệm
 
 Kiểm tra bổ sung sau `7142d9b` dùng PowerShell Parser.ParseFile cho `scripts/verify-installer.ps1` và yaml.safe_load cho workflow Windows, 2 đạt, 0 lỗi, 0 bỏ qua. Kiểm tra cài và gỡ chỉ chạy trong máy ảo GitHub-hosted Windows dùng một lần, với tệp đánh dấu trong thư mục dự án thử.

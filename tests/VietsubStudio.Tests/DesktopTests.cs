@@ -5,6 +5,33 @@ namespace VietsubStudio.Tests;
 
 public class DesktopTests
 {
+    [Fact]
+    public void FirstPlayReappliesThePausedSeekOnceWhenTheMediaClockResets()
+    {
+        var start = new PlaybackStart();
+        start.Arm(3500, 10000);
+        Assert.Equal(StartAction.Wait, start.Observe(3500, 10048));
+        Assert.Equal(StartAction.Wait, start.Observe(32, 10096));
+        Assert.Equal(StartAction.Retry, start.Observe(80, 10144));
+        Assert.Equal(StartAction.Wait, start.Observe(124, 10192));
+        Assert.Equal(StartAction.Follow, start.Observe(3610, 10240));
+        Assert.Equal(StartAction.Follow, start.Observe(0, 10300));
+    }
+
+    [Fact]
+    public void ANewSeekSupersedesPendingPlaybackAndAnUnseekableClockCannotFreezeTheUi()
+    {
+        var start = new PlaybackStart();
+        start.Arm(9300, 5000);
+        start.Arm(1200, 5050);
+        Assert.Equal(StartAction.Follow, start.Observe(1250, 5100));
+        start.Arm(9400, 6000);
+        Assert.Equal(StartAction.Retry, start.Observe(10, 6300));
+        Assert.Equal(StartAction.Follow, start.Observe(700, 7200));
+        start.Arm(0, 9000);
+        Assert.Equal(StartAction.Follow, start.Observe(0, 9001));
+    }
+
     private static Cue[] Sample() =>
     [
         new("a", 200, 1800, "是我", "Là tôi."),

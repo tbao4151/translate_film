@@ -35,7 +35,7 @@ Phim tiếng Trung thuộc nhiều thể loại (người đóng, hoạt hình, 
 | 3 | FFmpeg, FFprobe, Whisper.cpp CPU, SRT/ASS, track, VAD tùy chọn, bổ sung đoạn thiếu, cảnh báo chồng lấn | OCR .NET và ONNX sau benchmark, cloud ASR, phương ngữ, phân biệt nhạc và giọng, đo chất lượng qua biên đoạn |
 | 4–5 | Tóm tắt nhiều cấp, cảnh theo văn bản, bằng chứng quan hệ có hướng, xác nhận theo thời gian, ba cấu hình dịch, kiểm tra JSON và QC | ID nhân vật xuyên bí danh, diarization, kiểm định toàn phim độc lập, kiểm duyệt ngữ nghĩa đa thể loại |
 | 6–8 | WPF sáng/tối, editor, kiểm tra cảnh trước khi thay, nhập bản Việt, SRT/ASS/MP4/MKV | Kiểm thử phát liên tục trên nhiều codec Windows, dạng sóng, tùy biến kiểu chữ nâng cao, giao diện dự án gần đây |
-| 9–10 | Thử remux tới 121 phút, đo CER mẫu, CI Windows, publish x64 và bộ cài thử nghiệm | Benchmark phim dài có quyền dùng, độ bền, ký số, thử cài/gỡ trên máy sạch, kiểm tra license trước phân phối |
+| 9–10 | Thử remux tới 121 phút, đo CER mẫu, CI Windows, publish x64, thử cài và gỡ trên máy ảo CI | Benchmark phim dài có quyền dùng, độ bền, ký số, thử trên máy không có SDK và có chính sách chặn mã chưa ký, kiểm tra license trước phân phối |
 | 11 | Hợp đồng dữ liệu kịch bản và giọng | Chỉ làm TTS, tách và phối âm sau nghiệm thu phụ đề |
 
 Ưu tiên tiếp theo là kiểm định lời thoại, thời gian và cách xưng hô trên phim có quyền sử dụng. Chỉ chạy kiểm thử API thật khi có khóa, quyền dùng dữ liệu và chi phí được phép.

@@ -89,8 +89,10 @@ public sealed class DesktopSmokeTests(ITestOutputHelper log)
                         {
                             await WaitUntil(() => view.Player.HasVideo && view.Player.HasAudio);
                             view.Player.IsMuted = true;
+                            var clock = System.Diagnostics.Stopwatch.StartNew();
                             view.PlayButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await WaitUntil(() => view.Seek.Value > 3100);
+                            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), "Playback restarted at zero after a paused seek.");
                             view.Pause();
                             log.WriteLine("MediaElement playback advanced with audio and video streams.");
                         }

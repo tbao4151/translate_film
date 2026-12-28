@@ -2,6 +2,8 @@
 
 ## Đang phát triển · Windows .NET 10
 
+- Kiểm tra cài, mở và gỡ trên Windows CI. Thêm xử lý khi MediaElement quay về đầu phim ở lần phát đầu tiên sau khi tua.
+
 - Xem trước và khôi phục bản lưu trong Nhật ký, kiểm tra đúng phim và nguồn trước khi lưu, dịch hoặc xuất. Giữ xác nhận khi hoàn tác xóa câu có bằng chứng.
 - Dịch mới khi chủ động chọn lại câu hoặc cảnh, lưu cảnh báo hiệu đính, cập nhật chi phí sau lỗi. Cho phép mũi tên trong thoại SRT và kiểm tra dòng có mốc giả.
 
