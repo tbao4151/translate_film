@@ -339,6 +339,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 
 | Phiên bản | Thay đổi | Trạng thái |
 |---|---|---|
+| Đang phát triển · .NET | Thêm kiểm tra cài đặt, khởi động, gỡ cài đặt và bảo toàn tệp dự án thử trên Windows CI. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Khôi phục bản lưu có xem trước, bảo vệ nguồn đã mở, dịch mới khi chọn câu hoặc cảnh, giữ cảnh báo và sửa nhập lại SRT. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Nhập SRT/ASS Việt theo cặp mốc duy nhất, xem trước bản nhập, lấy khung hình khi trình phát chưa sẵn sàng, thêm công cụ đo CER. | Xem TEST_REPORT.md, chưa phát hành. |
 | Đang phát triển · .NET | Xác nhận thông tin nhân vật theo mốc, xem trước thay đổi theo cảnh, chọn Gemini, OpenAI hoặc OpenRouter với khóa và ngân sách riêng. | Xem TEST_REPORT.md, chưa phát hành. |

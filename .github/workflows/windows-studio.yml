@@ -62,5 +62,13 @@ jobs:
             artifacts/results/studio.trx
           retention-days: 5
       - name: Verify Windows x64 publish
+        if: github.event_name == 'pull_request'
         shell: pwsh
         run: ./scripts/publish.ps1
+      - name: Publish, install, launch and uninstall on a clean runner
+        if: github.event_name != 'pull_request'
+        env:
+          VSS_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./scripts/verify-installer.ps1

@@ -2,6 +2,8 @@
 
 ## Windows .NET 10 và bộ cài thử nghiệm
 
+Kiểm tra bổ sung sau `7142d9b` dùng PowerShell Parser.ParseFile cho `scripts/verify-installer.ps1` và yaml.safe_load cho workflow Windows, 2 đạt, 0 lỗi, 0 bỏ qua. Kiểm tra cài và gỡ chỉ chạy trong máy ảo GitHub-hosted Windows dùng một lần, với tệp đánh dấu trong thư mục dự án thử.
+
 Tại `757728c`, [CI với Whisper](https://github.com/tbao4151/translate_film/actions/runs/52340966637) có **102 đạt, 0 lỗi, 0 bỏ qua**. Mẫu AISHELL-1 tạo 3 câu trong 24,352 giây nhận diện, CER 10/38. [CI của PR](https://github.com/tbao4151/translate_film/actions/runs/52340974409) đạt 101, 0 lỗi, bỏ qua 1 phép thử Whisper. Cả hai kiểm tra đóng gói x64, nhập lời Việt, xem trước, hủy, áp dụng và xuất. Đã đối chiếu ảnh hai giao diện màu và trang biên tập với clip tổng hợp. Chưa khẳng định MediaElement phát liên tục trên runner.
 
 Trên Windows cá nhân, `dotnet publish src/VietsubStudio.App/VietsubStudio.App.csproj -c Release -r win-x64 --self-contained true` với thư mục xuất riêng và tắt PDB. Kiểm tra danh sách tệp và giấy phép, mở VietsubStudio.exe bằng Start-Process, cửa sổ phản hồi và đóng bình thường với mã 0. Dùng ISCC 7.1.1 với `installer/VietsubStudio.iss` tạo bộ cài thử nghiệm chưa ký. Không cài lên máy cá nhân.
