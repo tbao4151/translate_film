@@ -12,6 +12,11 @@ Windows 11 build 26300, Python 3.12.10 trong môi trường Vietsub, Tk 8.6.15, 
 
 - Xác nhận `python -X utf8 -m unittest -q test_video_edit_ui test_video_edit_export`: **56 đạt, 0 lỗi, 0 bỏ qua**. `python -X utf8 -m unittest -q test_video_edit_keyframes test_video_edit_ui.VideoEditUI.test_keyframe_buttons_drive_real_preview test_video_edit_export.TimelineExportTest.test_keyframed_motion_and_opacity_are_visible_in_export`: trước 0 đạt, 4 thất bại; sau **4 đạt, 0 lỗi, 0 bỏ qua** (3,646 s). Đo pixel của chuyển động và độ hiện, không thử keyframe cho kích thước.
 
+- `python -X utf8 -m unittest -q test_video_edit_project test_video_edit_keyframes`: **28 đạt** sau keyframe, **30 đạt** sau khi thêm dữ liệu trộn tiếng; cả hai lượt không lỗi hoặc bỏ qua.
+- `python -X utf8 -m unittest -q test_video_edit_audio test_video_edit_project.LayerTest test_video_edit_export.TimelineExportTest.test_overlay_adds_audio_only_within_its_cut test_video_edit_export.TimelineExportTest.test_mp4_respects_persistent_mix_including_single_lane test_video_edit_ui.VideoEditUI.test_mixer_controls_persist_without_monitor_mute`: trước **6 đạt, 6 thất bại**, sau **12 đạt, 0 lỗi, 0 bỏ qua** (7,727 s). Đo 440/880 Hz, mức tiếng và số mẫu PCM khi tua, đỉnh AAC đã giải mã tại đoạn chồng, tắt làn V1 và tiếng lớp phủ. Đã kiểm tra SDL dummy, không đo độ trễ loa. `python -X utf8 -` chạy App thật, thêm PNG và hai mốc, đặt V1 80%, lưu và chụp riêng cửa sổ (ảnh 15): **1 đạt, 0 lỗi, 0 bỏ qua**.
+
+- `python -X utf8 -m unittest -q test_video_edit_audio test_video_edit_project test_video_edit_keyframes test_video_edit_ui test_video_edit_export`: **95 đạt, 0 lỗi, 0 bỏ qua** (102,792 s). `compile()` qua `python -X utf8 -c` trên 55 tệp Python ở gốc và `git diff --check` đạt. Chưa kết luận về dự án dài nhiều đầu vào, CapCut hoặc toàn ứng dụng từ lượt này.
+
 ## BaoNghia EditVideo — làn hiệu ứng theo đoạn
 
 - Môi trường chính: Windows 11 Home x64 build 26300, `.venv` Python 3.12.10, Tk 8.6.15, FFmpeg/FFplay 9.1 và PyAV 18.1.1. `compile()` kiểm tra 53 tệp Python; `git diff --check` đạt. `.venv/Scripts/python.exe -X utf8 check_audio_decode.py`: `Audio decoder OK (PyAV 18.1.1)`.

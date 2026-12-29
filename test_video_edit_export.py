@@ -93,6 +93,32 @@ class TimelineExportTest(unittest.TestCase):
         self.assertAlmostEqual(self.pixel('0.7', 640, 360)[2], 127, delta=12)
         self.assertLess(self.pixel('1.3', 960, 360)[2], 12)
 
+    def test_overlay_adds_audio_only_within_its_cut(self):
+        clips = (Clip('base', 'landscape', 1100, 2000),
+                 Clip('layer', 'landscape', 1300, 1700, track_index=1, start_ms=200))
+        self.export(clips=clips)
+        before, both, after = (self.peak_audio(t) for t in ('0.05', '0.3', '0.7'))
+        self.assertGreater(both, 1.5 * max(before, after))
+        self.assertAlmostEqual(before, after, delta=500)
+
+    def test_mp4_respects_persistent_mix_including_single_lane(self):
+        from video_edit_project import Project
+        p = Project(self.dest.with_suffix('.json'))
+        a = p.append(p.add_video(self.media['landscape']))
+        p.trim(a, 1100, 2000)
+        self.assertTrue(hasattr(p, 'set_audio'))
+        p.set_audio(a, 100, False, 100, True)
+        self.export(p.media, p.clips, mixer=p.mixer)
+        self.assertLess(self.peak_audio('0.3'), 10)
+        self.dest = self.dest.with_name('with-overlay.mp4')
+        b = p.add_track(p.clips[0].media_id)
+        p.trim(b, 1100, 1800)
+        p.set_audio(b, 50, False, 50, False)
+        self.export(p.media, p.clips, mixer=p.mixer)
+        self.assertLess(self.peak_audio('0.3'), 10)
+        self.assertTrue(500 < self.peak_audio('1.3') < 1400)
+        self.assertAlmostEqual(self.video_duration(), 1.8, delta=.005)
+
     def test_layers_are_composited_only_inside_their_intervals(self):
         clips = (Clip('base', 'landscape', 0, 1000),
                  Clip('blue', 'portrait', 0, 500, track_index=1, start_ms=200))

@@ -11,7 +11,7 @@ import engine
 from video_edit_audio import PreviewAudio
 from video_edit_effects import EFFECTS
 from video_edit_preview import ScenePreview
-from video_edit_project import Clip, EffectBlock, Project
+from video_edit_project import Clip, EffectBlock, Project, needs_mix
 
 BG = '#10162a'
 PANEL = '#19233d'
@@ -25,6 +25,7 @@ CLIP_TOP, CLIP_BOTTOM = 39, 89
 FX_TOP, FX_BOTTOM = 97, 126
 TRACK_END = 134
 TRIM_GRIP = 7
+_MIX_PLAYING = object()
 
 
 @dataclass
@@ -94,7 +95,7 @@ class VideoEditor(tk.Toplevel):
         self.minsize(840, 690)
         self._has_saved = existing
         self._trim_values = self._fx_values = ('', '')
-        self.saved_state = self._snapshot() if existing else ({}, (), ())
+        self.saved_state = self._snapshot()
         self.selected = self.project.clips[0].id if self.project.clips else None
         self.position_ms = 0
         self.playing = False
@@ -218,12 +219,31 @@ class VideoEditor(tk.Toplevel):
         tabs.pack(fill='both', expand=True)
         edits = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
         looks = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
-        tabs.add(edits, text='Cắt clip')
+        tabs.add(edits, text='Cắt')
         tabs.add(looks, text='Hiệu ứng')
         timed = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
-        tabs.add(timed, text='Làn FX')
+        tabs.add(timed, text='FX')
         layer = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
         tabs.add(layer, text='Lớp')
+        mix = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
+        tabs.add(mix, text='Âm')
+        self.clip_gain, self.track_gain = tk.StringVar(self), tk.StringVar(self)
+        self.clip_mute, self.track_mute = tk.BooleanVar(self), tk.BooleanVar(self)
+        self.mix_lane = tk.StringVar(self)
+        for label, gain, mute in ((tk.StringVar(self, 'Clip đang chọn'), self.clip_gain, self.clip_mute),
+                                  (self.mix_lane, self.track_gain, self.track_mute)):
+            self._label(mix, textvariable=label, fg=ACCENT).pack(anchor='w')
+            row = tk.Frame(mix, bg=PANEL)
+            row.pack(fill='x', pady=(3, 8))
+            field = ttk.Spinbox(row, from_=0, to=200, width=5, textvariable=gain)
+            field.pack(side='left')
+            field.bind('<Return>', lambda _: self.apply_mix())
+            self._label(row, '%').pack(side='left')
+            tk.Checkbutton(row, text='Tắt tiếng', variable=mute, bg=PANEL, fg=TEXT,
+                           selectcolor=STAGE, activebackground=PANEL, activeforeground=ACCENT).pack(side='right')
+        self.apply_mix_button = self._button(mix, 'Áp dụng âm lượng', self.apply_mix, fill='x')
+        self._label(mix, '0–200% · Tác động cả bản nghe thử và MP4', fg=MUTED,
+                    wraplength=185, justify='left').pack(anchor='w', pady=6)
         self.transform_vars = [tk.StringVar(self) for _ in range(4)]
         for label, var in zip(('Tâm X (%)', 'Tâm Y (%)', 'Kích thước (%)', 'Độ hiện (%)'), self.transform_vars):
             row = tk.Frame(layer, bg=PANEL)
@@ -369,7 +389,7 @@ class VideoEditor(tk.Toplevel):
         return panel
 
     def _snapshot(self):
-        return self.project.media, self.project.clips, self.project.effects
+        return self.project.media, self.project.clips, self.project.effects, self.project.mixer
 
     def _refresh(self, media_id=None, *, keep_trim=False):
         if not keep_trim:
@@ -614,6 +634,11 @@ class VideoEditor(tk.Toplevel):
             self._trim_values = (f'{clip.in_ms / 1000:.3f}', f'{clip.out_ms / 1000:.3f}')
         for var, value in zip(self.transform_vars, (clip.x, clip.y, clip.scale, clip.opacity) if selected else ('',)*4):
             var.set(value)
+        self.mix_lane.set(f'Cả làn V{clip.track_index + 1}' if selected else 'Chọn clip trên làn')
+        self.clip_gain.set(clip.audio.gain if selected else '')
+        self.clip_mute.set(selected is not None and clip.audio.muted)
+        self.track_gain.set(self.project.mixer[clip.track_index].gain if selected else '')
+        self.track_mute.set(selected is not None and self.project.mixer[clip.track_index].muted)
         self.in_time.set(self._trim_values[0])
         self.out_time.set(self._trim_values[1])
         self._controls()
@@ -634,6 +659,20 @@ class VideoEditor(tk.Toplevel):
         self._scroll_tracks('moveto', 0)
         self.inspector_tabs.select(3)
         self.notice.set('Lớp mới · Kéo để dời, chỉnh vị trí và kích thước bên phải')
+
+    def apply_mix(self):
+        if not self._selected():
+            return
+        try:
+            values = (int(self.clip_gain.get()), self.clip_mute.get(), int(self.track_gain.get()), self.track_mute.get())
+            if not self._resolve_pending():
+                return
+            self.project.set_audio(self.selected, *values)
+        except ValueError:
+            self.notice.set('Nhập âm lượng clip và làn từ 0 đến 200% (số nguyên).')
+            return
+        self._refresh()
+        self.notice.set('Đã áp dụng âm lượng cho bản nghe thử và MP4')
 
     def apply_transform(self):
         if self._selected() and self._resolve_pending():
@@ -727,6 +766,7 @@ class VideoEditor(tk.Toplevel):
             (self.key_button, has_clip and start <= self.position_ms <= start + clip.duration_ms),
             (self.drop_key_button, has_clip and any(k.time == clip.in_ms + self.position_ms - start
                                                     for k in clip.keyframes)),
+            (self.apply_mix_button, has_clip),
             (self.transform_button, has_clip), (self.remove_button, has_clip),
             (self.add_fx_button, self.position_ms < self.project.duration_ms),
             (self.trim_button, has_clip), (self.in_entry, has_clip), (self.out_entry, has_clip),
@@ -877,7 +917,7 @@ class VideoEditor(tk.Toplevel):
 
         if self._export_stop is not None or not self.project.clips:
             return
-        media, clips, effects = self._snapshot()
+        media, clips, effects, mixer = self._snapshot()
         events = self._export_events
         self._export_stop = threading.Event()
         job = engine.Job(log=lambda _: None, progress=lambda p, text: events.put(('progress', (p, text))),
@@ -885,7 +925,7 @@ class VideoEditor(tk.Toplevel):
 
         def render():
             try:
-                events.put(('done', export_timeline(media, clips, path, job, effects=effects)))
+                events.put(('done', export_timeline(media, clips, path, job, effects=effects, mixer=mixer)))
             except engine.Cancelled:
                 events.put(('cancelled', None))
             except Exception as exc:
@@ -988,7 +1028,10 @@ class VideoEditor(tk.Toplevel):
         for lane in range(self._top_lane + 1):
             y = self._rows - lane * 60
             canvas.create_rectangle(0, 32 + y, width, 91 + y, fill=TRACK, width=0)
-            gutter.create_text(9, 61 + y, anchor='w', text=f'V{lane + 1}  ' + ('LỚP' if lane else 'VIDEO'),
+            level = self.project.mixer[lane]
+            gutter.create_text(9, 73 + y, text='Tắt tiếng' if level.muted else f'{level.gain}%',
+                               fill='#ffd784' if level.muted else MUTED, anchor='w', font=('TkDefaultFont', 8))
+            gutter.create_text(9, 53 + y, anchor='w', text=f'V{lane + 1}  ' + ('LỚP' if lane else 'VIDEO'),
                                fill=ACCENT if lane else TEXT, font=('TkDefaultFont', 9, 'bold'))
         gutter.create_text(10, 111 + self._rows, anchor='w', text='FX', fill='#d9c5ff')
         canvas.create_rectangle(0, 94 + self._rows, width, end_y, fill='#282147', width=0)
@@ -1029,6 +1072,8 @@ class VideoEditor(tk.Toplevel):
                     detail = f'{(clip.duration_ms) / 1000:.2f} s'
                     if clip.effect != 'none' and right - left > 148:
                         detail += f'  ·  {effect_label}'
+                    if right - left > 210 and media[clip.media_id].has_audio:
+                        detail += '  ·  ' + ('Tắt tiếng' if clip.audio.muted else f'{clip.audio.gain}%')
                     canvas.create_text(left + 8, 78 + y, text=detail,
                                        fill='#d0dafa', anchor='w', font=('TkDefaultFont', 8))
         else:
@@ -1382,7 +1427,16 @@ class VideoEditor(tk.Toplevel):
             self._sync_audio(origin + round((time.monotonic() - wall) * 1000))
 
     def _sync_audio(self, position):
-        if self._audio_muted or not (match := self._clip_at(position)):
+        if self._audio_muted or self._audio_clip is _MIX_PLAYING:
+            return
+        if needs_mix(self.project.clips, self.project.mixer):
+            self._audio_clip = _MIX_PLAYING
+            try:
+                self.audio.play_mix(self.project.media, self.project.clips, self.project.mixer, position)
+            except (OSError, ValueError) as exc:
+                self.notice.set(f'Không phát được tiếng: {exc}')
+            return
+        if not (match := self._clip_at(position)):
             return
         start, clip = match
         if self._audio_clip == clip.id:

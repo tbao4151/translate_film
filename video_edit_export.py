@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory
 
 from engine import Job, check_tools
 from video_edit_effects import filters
-from video_edit_project import Clip, EffectBlock, Media, VIDEO_FORMATS, ordered_clips, placements
+from video_edit_audio import mix_graph
+from video_edit_project import (Clip, EffectBlock, Media, VIDEO_FORMATS, DEFAULT_MIXER,
+                                needs_mix, ordered_clips, placements)
 
 
 _FPS = 30
@@ -114,14 +116,13 @@ def _run_graph(cmd, graph, output, job, progress):
         job.run(cmd, line_callback=progress)
 
 
-def _render_scene(media, clips, effects, inputs, output, job):
+def _render_scene(media, clips, effects, inputs, output, job, mixer):
     length = max(start + c.duration_ms for start, c in placements(clips))
     total = max(1, (length * _FPS + 500) // 1000)
     samples = total * _SAMPLES_PER_FRAME
     cmd = [*_FFMPEG, '-filter_complex_threads', '2']
-    graph = [f'color=black:s=1280x720:r=30,trim=end_frame={total}[base]',
-             f'anullsrc=r=48000:cl=stereo,atrim=end_sample={samples}[silence]']
-    picture, sounds = 'base', ['silence']
+    graph = [f'color=black:s=1280x720:r=30,trim=end_frame={total}[base]']
+    picture, sounds = 'base', []
     for i, (start, clip) in enumerate(placements(clips)):
         job.check()
         path, video, audio = inputs[clip.media_id]
@@ -159,17 +160,15 @@ def _render_scene(media, clips, effects, inputs, output, job):
         graph.append(f"[{picture}][layer{i}]overlay=x='W*({x})/100-w/2':y='H*({y})/100-h/2':"
                      f"eof_action=pass:enable='gte(t,{first}/30)*lt(t,{stop}/30)'[stack{i}]")
         picture = f'stack{i}'
-        if audio is not None and not clip.track_index:
-            graph.append(f'[{i}:{audio}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,'
-                         f'atrim=end_sample={clip.duration_ms * 48},asetpts=N/SR/TB,adelay={start}:all=1[a{i}]')
-            sounds.append(f'a{i}')
+        if audio is not None:
+            gain = clip.audio.factor * mixer[clip.track_index].factor
+            sounds.append((f'{i}:{audio}', start, clip.duration_ms, gain))
     for first, stop, chain in _timed_ranges(effects, length):
         for name, args in chain:
             graph.append(f"[{picture}]{name}={args}:enable='gte(n,{first})*lt(n,{stop})'[fx{len(graph)}]")
             picture = f'fx{len(graph)-1}'
     graph.append(f'[{picture}]format=yuv420p[v]')
-    graph.append(''.join(f'[{a}]' for a in sounds) +
-                 f'amix=inputs={len(sounds)}:duration=first:normalize=0,atrim=end_sample={samples}[a]')
+    graph.extend(mix_graph(sounds, samples))
     filters_text = ';'.join(graph)
     cmd.extend(['-filter_complex', filters_text, '-map', '[v]', '-map', '[a]', '-map_metadata', '-1',
                 '-map_chapters', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
@@ -179,7 +178,7 @@ def _render_scene(media, clips, effects, inputs, output, job):
 
 
 def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path, job: Job,
-                    effects: tuple[EffectBlock, ...] = ()) -> Path:
+                    effects: tuple[EffectBlock, ...] = (), *, mixer=DEFAULT_MIXER) -> Path:
     """Export a timeline snapshot; leave sources and existing outputs untouched."""
     job.check()
     if not clips:
@@ -231,8 +230,8 @@ def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path
     with TemporaryDirectory(prefix='.vietsub-edit-', dir=target.parent) as folder:
         staged = Path(folder)
         output = staged / 'timeline.mp4'
-        if any(c.advanced or media[c.media_id].image for c in clips):
-            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job)
+        if needs_mix(clips, mixer) or any(c.advanced or media[c.media_id].image for c in clips):
+            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job, mixer)
         else:
             count = len(segments)
             # Round cumulative cuts, reserving at least one frame per clip.

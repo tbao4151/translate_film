@@ -80,3 +80,23 @@ Local, no new JS dependencies, no plan schema bump, no third-party code/assets, 
 - [ ] **Step 2: Implement mixing logic**
 - [ ] **Step 3: Run test to verify it passes**
 - [ ] **Step 4: Commit**
+
+### Task 5: V1 transitions
+
+- [ ] Test overlapping V1 times, invalid edits, undo and round-trip. Measure a fade and wipe halfway in Tk and MP4 and check the audio crossfade.
+- [ ] Implement selectable incoming transitions with adjustable duration, keeping other lanes fixed. Verify and commit.
+
+### Task 6: Speed and ramp
+
+- [ ] Test source/timeline mapping, split, trim, keyframes, preview, rendered frames and audio timing with non-unit rates.
+- [ ] Use one editable speed map for video and audio. Verify and commit.
+
+### Task 7: Native Vietnamese subtitles
+
+- [ ] Test repeated and trimmed source intervals, text and timing edits, undo, persistence, real preview and MP4 pixels.
+- [ ] Import the saved translation locally, edit a timeline copy and preserve the source. Verify and commit.
+
+### Task 8: Native Vietnamese voice
+
+- [ ] Test independent local speech placement, regeneration, stale text, undo, persistence, preview and AAC export.
+- [ ] Reuse the installed OmniVoice runtime, validated PCM and mixer; exercise the real app on synthetic content. Verify and commit.

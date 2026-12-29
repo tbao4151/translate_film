@@ -23,6 +23,58 @@ class PreviewAudioTest(unittest.TestCase):
                         '-c:a', 'aac', '-aac_coder', 'twoloop', str(cls.source)],
                        check=True, timeout=25)
 
+    def test_mix_schedules_layers_gain_mute_and_seek_in_pcm(self):
+        import video_edit_audio as audio
+        from video_edit_project import Media, Project
+        self.assertTrue(hasattr(audio, 'mix_command'), 'Missing timeline audio stream')
+        other = self.source.with_name('880.mp4')
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x48:d=1',
+                        '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1',
+                        '-c:v', 'libx264', '-c:a', 'aac', '-aac_coder', 'twoloop', str(other)],
+                       check=True, timeout=15)
+        p = Project(other.with_suffix('.json'))
+        base = p.append(p.add_video(Media(self.source, 3000, True)))
+        p.trim(base, 800, 2000)
+        layer = p.add_track(p.add_video(Media(other, 1000, True)), 400)
+        p.trim(layer, 0, 400)
+        p.add_track(p.add_video(Media(other.with_suffix('.png'), 1200, False, True)))
+        p.add_track(p.add_video(Media(other.with_suffix('.mkv'), 1200, False)))
+
+        def levels(start):
+            import math
+            data = subprocess.check_output(audio.mix_command(p.media, p.clips, p.mixer, start), timeout=10)
+            self.assertEqual(len(data), (1200 - start) * 192)
+            samples = array('h', data)[:9600:2]
+            def amplitude(hz):
+                step = math.tau * hz / 48000
+                return math.hypot(*(sum(x * f(i * step) for i, x in enumerate(samples))
+                                    for f in (math.sin, math.cos))) / 2400
+            return amplitude(440), amplitude(880)
+
+        self.assertLess(max(levels(0)), 15)
+        low, absent = levels(270)
+        self.assertGreater(low, 2200)
+        self.assertLess(absent, 25)
+        both = levels(500)
+        self.assertAlmostEqual(low, both[0], delta=120)
+        self.assertGreater(both[1], 2200)
+        self.assertLess(levels(900)[1], 25)
+        p.set_audio(layer, 50, False, 50, False)
+        self.assertAlmostEqual(levels(500)[1], both[1] / 4, delta=65)
+        p.set_audio(layer, 50, False, 50, True)
+        self.assertLess(levels(500)[1], 25)
+        p.set_audio(base, 100, True, 100, False)
+        self.assertLess(max(levels(500)), 10)
+        # Decode a continuous stream too: measuring only fresh seeks misses broken delays.
+        p.undo()
+        p.undo()
+        p.undo()
+        data = subprocess.check_output(audio.mix_command(p.media, p.clips, p.mixer, 0), timeout=10)
+        pcm = array('h', data)[::2]
+        peaks = [max(map(abs, pcm[i*48:(i+100)*48])) for i in (0, 270, 500, 900)]
+        self.assertLess(peaks[0], 15)
+        self.assertGreater(peaks[2], max(peaks[1], peaks[3]) * 1.4)
+
     def test_pcm_starts_at_the_requested_cut_and_stops_at_the_end(self):
         from video_edit_audio import audio_command
 

@@ -34,6 +34,47 @@ class LayerTest(unittest.TestCase):
         self.assertTrue(self.p.undo())
         self.assertEqual(self.p.duration_ms, 2000)
 
+    def test_mix_follows_track_and_clip_separately_after_move_split_save_undo(self):
+        a = self.layer(100)
+        self.assertTrue(hasattr(self.p, 'set_audio'))
+        self.p.set_audio(a, 80, False, 125, True)
+        right = self.p.split(a, 500)
+        self.p.move_clip(right, 2)
+        self.p.save()
+        opened = Project(self.path)
+        self.assertEqual(opened.clips[-1].audio.gain, 80)
+        self.assertEqual(opened.mixer[1].gain, 125)
+        self.assertTrue(opened.mixer[1].muted)
+        self.assertFalse(opened.mixer[2].muted)
+        for values in [(True, False, 100, False), (1, 0, 100, False), (100, True, -1, True),
+                       (201, True, 100, False), (1, False, 10.5, True)]:
+            with self.assertRaises(ValueError):
+                opened.set_audio(a, *values)
+        self.assertFalse(opened.undo())
+        for _ in range(3):
+            self.p.undo()
+        self.assertEqual(self.p.clips[-1].audio.gain, 100)
+        self.assertFalse(self.p.mixer[1].muted)
+        data = json.loads(self.path.read_text('utf-8'))
+        data['mixer'][1]['gain'] = '200'
+        self.path.write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            Project(self.path)
+
+    def test_v5_reopens_without_suddenly_unmuting_overlay_audio(self):
+        self.layer()
+        self.p.save()
+        data = json.loads(self.path.read_text('utf-8'))
+        data['version'] = 5
+        data.pop('mixer', None)
+        for clip in data['clips']:
+            clip.pop('audio', None)
+        self.path.write_text(json.dumps(data), encoding='utf-8')
+        opened = Project(self.path)
+        self.assertTrue(hasattr(opened.clips[-1], 'audio'))
+        self.assertTrue(opened.clips[-1].audio.muted)
+        self.assertFalse(opened.clips[0].audio.muted)
+
     def test_split_move_and_delete_are_atomic(self):
         a = self.layer(200)
         b = self.p.split(a, 500)

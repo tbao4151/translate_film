@@ -17,7 +17,7 @@ from video_edit_effects import filters
 from video_edit_keyframes import Keyframe, pose_at
 
 
-_VERSION = 5
+_VERSION = 6
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -41,6 +41,20 @@ class Media:
 
 
 @dataclass(frozen=True)
+class AudioLevel:
+    gain: int = 100
+    muted: bool = False
+
+    def __post_init__(self):
+        if type(self.gain) is not int or not 0 <= self.gain <= 200 or type(self.muted) is not bool:
+            raise ValueError('Âm lượng phải là số nguyên 0–200%, trạng thái tắt tiếng phải là bật/tắt.')
+
+    @property
+    def factor(self):
+        return 0 if self.muted else self.gain / 100
+
+
+@dataclass(frozen=True)
 class Clip:
     id: str
     media_id: str
@@ -55,6 +69,7 @@ class Clip:
     scale: int = 100
     opacity: int = 100
     keyframes: tuple[Keyframe, ...] = ()
+    audio: AudioLevel = AudioLevel()
 
     def pose(self, source_ms):
         return pose_at(self.keyframes, source_ms) if self.keyframes else (self.x, self.y, self.opacity)
@@ -69,6 +84,11 @@ class Clip:
 
 
 MAX_TRACKS = 8
+DEFAULT_MIXER = (AudioLevel(),) * MAX_TRACKS
+
+
+def needs_mix(clips, mixer):
+    return mixer != DEFAULT_MIXER or any(c.track_index or c.audio != AudioLevel() for c in clips)
 
 
 def placements(clips):
@@ -124,7 +144,8 @@ class Project:
         self._media: dict[str, Media] = {}
         self._clips: tuple[Clip, ...] = ()
         self._effects: tuple[EffectBlock, ...] = ()
-        self._history: list[tuple[dict[str, Media], tuple[Clip, ...], tuple[EffectBlock, ...]]] = []
+        self._mixer = DEFAULT_MIXER
+        self._history = []
         self._saved = self._read_manifest()
         if self._saved is not None:
             self._load(self._saved)
@@ -171,6 +192,20 @@ class Project:
             start_ms = next(s for s, c in self.placements() if c.id == clip_id) if track_index else 0
         updated = replace(clip, track_index=track_index, start_ms=start_ms)
         self._set_clips(self._clips[:index] + self._clips[index + 1:] + (updated,))
+
+    @property
+    def mixer(self) -> tuple[AudioLevel, ...]:
+        return self._mixer
+
+    def set_audio(self, clip_id, gain, muted, track_gain, track_muted):
+        index, clip = self._require_clip(clip_id)
+        updated = replace(clip, audio=AudioLevel(gain, muted))
+        level = AudioLevel(track_gain, track_muted)
+        lane = clip.track_index
+        if clip != updated or self._mixer[lane] != level:
+            self._remember()
+            self._clips = self._clips[:index] + (updated,) + self._clips[index + 1:]
+            self._mixer = self._mixer[:lane] + (level,) + self._mixer[lane + 1:]
 
     def set_transform(self, clip_id, x, y, scale, opacity):
         index, clip = self._require_clip(clip_id)
@@ -310,13 +345,15 @@ class Project:
     def undo(self) -> bool:
         if not self._history:
             return False
-        self._media, self._clips, self._effects = self._history.pop()
+        self._media, self._clips, self._effects, self._mixer = self._history.pop()
         return True
 
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': _VERSION if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4,
+            'version': (_VERSION if needs_mix(self._clips, self._mixer) else
+                        5 if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4),
+            'mixer': [asdict(level) for level in self._mixer],
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
                             'has_audio': media.has_audio, 'image': media.image} for key, media in self._media.items()},
             'clips': [asdict(c) for c in self._clips],
@@ -358,7 +395,7 @@ class Project:
     def _load(self, payload: bytes) -> None:
         try:
             data = json.loads(payload.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
-            if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in (1, 2, 3, 4, _VERSION):
+            if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in range(1, _VERSION + 1):
                 raise ValueError('Phiên bản timeline không được hỗ trợ.')
             if not isinstance(data.get('media'), dict) or not isinstance(data.get('clips'), list):
                 raise ValueError('Thiếu danh sách video hoặc clip.')
@@ -374,6 +411,10 @@ class Project:
                 if type(image) is not bool or image and (data['version'] < 5 or has_audio is not False):
                     raise ValueError('Thông tin ảnh không hợp lệ.')
                 self._media[media_id] = Media(Path(source), duration, has_audio, image)
+            if data['version'] >= 6:
+                if not isinstance(data['mixer'], list) or len(data['mixer']) != MAX_TRACKS:
+                    raise ValueError('Sai số làn âm thanh.')
+                self._mixer = tuple(AudioLevel(**level) for level in data['mixer'])
             ids = set(self._media)
             clips = []
             for row in data['clips']:
@@ -389,6 +430,9 @@ class Project:
                                    x=row.get('x', 50), y=row.get('y', 50), scale=row.get('scale', 100),
                                    opacity=row.get('opacity', 100),
                                    keyframes=tuple(Keyframe(**k) for k in row.get('keyframes', [])))
+                    # v5 exported only V1 audio. Reopening must not add sound to old edits.
+                    audio = AudioLevel(**row['audio']) if data['version'] >= 6 else AudioLevel(muted=bool(clip.track_index))
+                    clip = replace(clip, audio=audio)
                     if any(k.time > self._require_media(clip.media_id).duration_ms for k in clip.keyframes):
                         raise ValueError('Keyframe ngoài nguồn.')
                 elif row.get('track_index') or row.get('start_ms'):
@@ -451,7 +495,7 @@ class Project:
 
     def _remember(self) -> None:
         # Mutations replace these containers rather than modifying the saved state.
-        self._history.append((self._media, self._clips, self._effects))
+        self._history.append((self._media, self._clips, self._effects, self._mixer))
 
     def _require_clip(self, clip_id: str) -> tuple[int, Clip]:
         for index, clip in enumerate(self._clips):
