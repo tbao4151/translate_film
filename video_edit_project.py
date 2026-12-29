@@ -17,9 +17,10 @@ from video_edit_captions import Caption, map_captions, ordered_captions
 from video_edit_effects import filters
 from video_edit_keyframes import Keyframe, pose_at
 from video_edit_speed import Speed
+from video_edit_voice import AudioLevel, Voice, load_voice, ordered_voices, voice_folder
 
 
-_VERSION = 9
+_VERSION = 10
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -40,20 +41,6 @@ class Media:
     duration_ms: int
     has_audio: bool | None = None
     image: bool = False
-
-
-@dataclass(frozen=True)
-class AudioLevel:
-    gain: int = 100
-    muted: bool = False
-
-    def __post_init__(self):
-        if type(self.gain) is not int or not 0 <= self.gain <= 200 or type(self.muted) is not bool:
-            raise ValueError('Âm lượng phải là số nguyên 0–200%, trạng thái tắt tiếng phải là bật/tắt.')
-
-    @property
-    def factor(self):
-        return 0 if self.muted else self.gain / 100
 
 
 @dataclass(frozen=True)
@@ -188,6 +175,7 @@ class Project:
         self._effects: tuple[EffectBlock, ...] = ()
         self._mixer = DEFAULT_MIXER
         self._captions: tuple[Caption, ...] = ()
+        self._voices: tuple[Voice, ...] = ()
         self._history = []
         self._saved = self._read_manifest()
         if self._saved is not None:
@@ -244,6 +232,47 @@ class Project:
         if ordered != self._captions:
             self._remember()
             self._captions = ordered
+            retained = {c.id for c in ordered}
+            self._voices = tuple(v for v in self._voices if v.id in retained)
+
+    @property
+    def voices(self) -> tuple[Voice, ...]:
+        return self._voices
+
+    def set_voices(self, takes):
+        """Swap a finished batch in one undo step, without moving other takes."""
+        captions = {c.id: c for c in self._captions}
+        folder = voice_folder(self._path)
+        length = self.duration_ms
+        replaced = set()
+        for v in takes:
+            if v.path.parent != folder or v.problem(captions.get(v.id), length):
+                raise ValueError('Lời hoặc mốc đã đổi. Hãy tạo lại giọng.')
+            replaced.add(v.id)
+        self._set_voices([v for v in self._voices if v.id not in replaced] + list(takes))
+
+    def update_voice(self, identifier, start_ms, gain, muted):
+        voice = self._require_voice(identifier)
+        updated = replace(voice, start_ms=start_ms, audio=AudioLevel(gain, muted))
+        if updated.start_ms != voice.start_ms and updated.end_ms > self.duration_ms:
+            raise ValueError('Giọng vượt cuối video.')
+        self._set_voices(updated if v == voice else v for v in self._voices)
+
+    def remove_voice(self, identifier):
+        voice = self._require_voice(identifier)
+        self._set_voices(v for v in self._voices if v != voice)
+
+    def _require_voice(self, identifier):
+        for voice in self._voices:
+            if voice.id == identifier:
+                return voice
+        raise ValueError('Chọn đoạn giọng trên timeline.')
+
+    def _set_voices(self, rows):
+        ordered = ordered_voices(rows, self._captions)
+        if ordered != self._voices:
+            self._remember()
+            self._voices = ordered
 
     def placements(self):
         return placements(self._clips)
@@ -434,19 +463,21 @@ class Project:
     def undo(self) -> bool:
         if not self._history:
             return False
-        self._media, self._clips, self._effects, self._mixer, self._captions = self._history.pop()
+        self._media, self._clips, self._effects, self._mixer, self._captions, self._voices = self._history.pop()
         return True
 
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': (_VERSION if self._captions else
+            'version': (_VERSION if self._voices else 9 if self._captions else
                         8 if any(c.speed for c in self._clips) else
                         7 if any(c.overlap_ms for c in self._clips) else
                         6 if needs_mix(self._clips, self._mixer) else
                         5 if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4),
             'mixer': [asdict(level) for level in self._mixer],
             'captions': [asdict(c) for c in self._captions],
+            'voices': [dict(id=v.id, text=v.text, start_ms=v.start_ms, frames=v.frames,
+                            path=v.path.name, digest=v.digest, audio=asdict(v.audio)) for v in self._voices],
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
                             'has_audio': media.has_audio, 'image': media.image} for key, media in self._media.items()},
             'clips': [asdict(c) for c in self._clips],
@@ -565,6 +596,11 @@ class Project:
                     if caption.id in ids:
                         raise ValueError('Mã câu phụ đề bị trùng.')
                     ids.add(caption.id)
+            if data['version'] >= 10:
+                if not isinstance(data['voices'], list) or not all(isinstance(r, dict) for r in data['voices']):
+                    raise ValueError('Thiếu danh sách đoạn giọng.')
+                folder = voice_folder(self._path)
+                self._voices = ordered_voices((load_voice(folder, r) for r in data['voices']), self._captions)
         except (ValueError, KeyError, TypeError, RecursionError) as exc:
             raise ValueError(f'Tệp timeline không hợp lệ. Hãy mở bản sao đúng định dạng. ({exc})') from exc
 
@@ -603,7 +639,7 @@ class Project:
 
     def _remember(self) -> None:
         # Mutations replace these containers rather than modifying the saved state.
-        self._history.append((self._media, self._clips, self._effects, self._mixer, self._captions))
+        self._history.append((self._media, self._clips, self._effects, self._mixer, self._captions, self._voices))
 
     def _require_clip(self, clip_id: str) -> tuple[int, Clip]:
         for index, clip in enumerate(self._clips):

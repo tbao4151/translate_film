@@ -74,6 +74,126 @@ class VideoEditUI(unittest.TestCase):
 
         self.wait_for(lambda: editor.preview_image is not previous and has_color())
 
+    def test_voice_generate_drag_mix_undo_reopen_and_play_on_silent_video(self):
+        from test_video_edit_voice import synthetic_speech
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        e.geometry('840x690')
+        e.seek(100)
+        e.caption_add.invoke()
+        e.caption_text.set('Xin chào!')
+        e.caption_apply.invoke()
+        self.app.update()
+        self.assertTrue(hasattr(e, 'voice_generate'))
+        self.assertTrue(e.voice_generate.winfo_ismapped())
+        with synthetic_speech():
+            e.voice_generate.invoke()
+            self.wait_for(lambda: e._voice_stop is None)
+        self.assertEqual(len(e.project.voices), 1, e.notice.get())
+        e._scroll_tracks('moveto', 1)
+        x1, y1, x2, y2 = e.timeline.coords('voice')
+        y = round((y1+y2)/2-e.timeline.canvasy(0))
+        for action, x in [('ButtonPress-1', (x1+x2)/2), ('B1-Motion', e._x(700)),
+                          ('ButtonRelease-1', e._x(700))]:
+            e.timeline.event_generate(f'<{action}>', x=round(x), y=y)
+        self.assertAlmostEqual(e.project.voices[0].start_ms, 500, delta=6)
+        self.assertEqual(e.project.captions[0].start_ms, 100)
+        e.voice_gain.set('70')
+        e.voice_mute.set(True)
+        e.voice_apply.invoke()
+        self.assertTrue(e.project.voices[0].audio.muted)
+        e.undo()
+        self.assertFalse(e.project.voices[0].audio.muted)
+        e.voice_gain.set('60')
+        e.voice_apply.invoke()
+        e.save_button.invoke()
+        e.close()
+        e = self.open_editor()
+        self.assertEqual(e.project.voices[0].audio.gain, 60)
+        with patch.dict(os.environ, {'SDL_AUDIODRIVER': 'dummy'}):
+            e.seek(500)
+            e.play_button.invoke()
+            self.wait_for(lambda: e.position_ms > 720)
+            self.assertIsNotNone(e.audio.player)
+            self.assertIsNone(e.audio.poll_error())
+            e.seek(0)
+        e._select_caption(e.project.captions[0].id)
+        e.caption_text.set('Đổi lời rồi')
+        e.caption_apply.invoke()
+        self.assertIn('tạo lại', e.voice_status.get().lower())
+        with synthetic_speech():
+            e.voice_generate.invoke()
+            self.wait_for(lambda: e._voice_stop is None)
+        self.assertEqual([v.text for v in e.project.voices], ['Đổi lời rồi'])
+        e.voice_delete.invoke()
+        self.assertFalse(e.project.voices)
+        self.assertTrue(e.project.captions)
+
+    def test_voice_batch_minimum_size_and_save_pending_voice_start(self):
+        from test_video_edit_voice import synthetic_speech
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        e.geometry('840x690')
+        e.caption_add.invoke()
+        e.caption_end.set('0.8')
+        e.caption_apply.invoke()
+        e.seek(1000)
+        e.caption_add.invoke()
+        self.app.update()
+        self.assertTrue(hasattr(e, 'voice_all'))
+
+        def fits(widget):
+            self.assertTrue(widget.winfo_ismapped())
+            self.assertGreaterEqual(widget.winfo_height(), widget.winfo_reqheight())
+            self.assertGreaterEqual(widget.winfo_width(), widget.winfo_reqwidth())
+
+        fits(e.voice_all)
+        with synthetic_speech(), patch('tkinter.messagebox.askyesno', return_value=True):
+            e.voice_all.invoke()
+            self.wait_for(lambda: e._voice_stop is None)
+        self.assertEqual(len(e.project.voices), 2, e.notice.get())
+        fits(e.voice_apply)
+        fits(e.voice_delete)
+        e.voice_start.set('1,2')
+        e.save_button.invoke()
+        self.assertEqual(e.project.voices[1].start_ms, 1200)
+        self.assertTrue(e.save_button.instate(['disabled']))
+        e.undo()
+        self.assertEqual(e.project.voices[1].start_ms, 1000)
+        e.undo()
+        self.assertFalse(e.project.voices)
+
+    def test_voice_cancel_and_changed_caption_do_not_install_late_audio(self):
+        from threading import Event
+        from test_video_dub_timeline import write_pcm
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        e.caption_add.invoke()
+        self.assertTrue(hasattr(e, 'voice_generate'))
+        started, resume = Event(), Event()
+
+        def worker(config, work, manifest, audio, count, job):
+            started.set()
+            resume.wait(4)
+            write_pcm(audio / '000001.wav', 4800)
+
+        with patch('video_dubbing.validate_config'), patch('video_dubbing._run_worker', worker):
+            for cancel in (True, False):
+                started.clear()
+                resume.clear()
+                e.voice_generate.invoke()
+                self.wait_for(started.is_set)
+                if cancel:
+                    e.voice_cancel.invoke()
+                else:
+                    e.caption_text.set('Sửa khi đang chạy')
+                    e.caption_apply.invoke()
+                resume.set()
+                self.wait_for(lambda: e._voice_stop is None)
+                self.assertFalse(e.project.voices)
+                self.assertFalse(list(self.revision.rglob('*.wav')))
+        self.assertEqual(e.caption_text.get(), 'Sửa khi đang chạy')
+
     def test_caption_import_cancel_draft_and_edit_copy_in_real_preview(self):
         from PIL import Image
         srt = self.revision / 'edited.vi.srt'

@@ -13,6 +13,7 @@ from video_edit_captions import Caption
 from video_edit_effects import EFFECTS
 from video_edit_preview import ScenePreview
 from video_edit_project import Clip, EffectBlock, Project, needs_mix
+from video_edit_voice import Voice, discard_takes, generate_voices
 
 BG = '#10162a'
 PANEL = '#19233d'
@@ -25,6 +26,7 @@ LINE = '#435783'
 CLIP_TOP, CLIP_BOTTOM = 39, 89
 FX_TOP, FX_BOTTOM = 97, 126
 CAPTION_TOP, CAPTION_BOTTOM = 134, 165
+VOICE_TOP, VOICE_BOTTOM = 172, 203
 TRACK_END = 134
 TRIM_GRIP = 7
 _MIX_PLAYING = object()
@@ -42,7 +44,7 @@ class _TrimDrag:
 
 @dataclass
 class _BlockDrag:
-    block: EffectBlock | Caption
+    block: EffectBlock | Caption | Voice
     edge: str
     anchor_x: float
     px_per_ms: float
@@ -94,6 +96,9 @@ class VideoEditor(tk.Toplevel):
         self.saved_translation = saved_translation
         self.selected_caption = None
         self._caption_values = ('', '', '')
+        self._voice_values = ('', '', False)
+        self._voice_events, self._voice_stop = queue.Queue(), None
+        self._voice_selected = False
         self.title('BaoNghia EditVideo · Vietsub Studio')
         self.configure(bg=BG)
         self.geometry(f'{min(1290, self.winfo_screenwidth() - 48)}x'
@@ -135,7 +140,7 @@ class VideoEditor(tk.Toplevel):
         self._build()
         self._refresh()
         for value in (self.in_time, self.out_time, self.fx_start, self.fx_end,
-                      self.caption_start, self.caption_end, self.caption_text):
+                      self.caption_start, self.caption_end, self.caption_text, *self.voice_fields):
             value.trace_add('write', lambda *_: self._save_status())
         self._decoder = threading.Thread(target=_decode, args=(self._requests, self._results), daemon=True)
         self._decoder.start()
@@ -183,6 +188,8 @@ class VideoEditor(tk.Toplevel):
 
         self.caption_import = self._button(header, 'Nhập phụ đề', self.import_captions, side='left', padx=(10, 4))
         self.caption_add = self._button(header, '+ Câu', self.add_caption, side='left')
+        self.voice_cancel = ttk.Button(header, text='Dừng giọng', command=self.cancel_voice,
+                                       style='VideoEdit.TButton')
 
         # Move a guide while dragging; only resize the preview on release.
         self.timeline_split = tk.PanedWindow(self, orient='vertical', bg=LINE, bd=0,
@@ -299,22 +306,7 @@ class VideoEditor(tk.Toplevel):
         self.fx_delete = self._button(actions, 'Xóa FX', self._delete_fx, side='right')
         self._button(timed, 'Chỉnh cường độ →', lambda: tabs.select(looks), fill='x', pady=(6, 0))
         panel = self.caption_panel = tk.Frame(inspector, bg=PANEL)
-        self.caption_label = self._label(panel, fg=ACCENT, bold=True)
-        self.caption_label.pack(anchor='w')
-        self.caption_text, self.caption_start, self.caption_end = (tk.StringVar(self) for _ in range(3))
-        self.caption_entries = []
-        row = tk.Frame(panel, bg=PANEL)
-        for parent, var in ((panel, self.caption_text), (row, self.caption_start), (row, self.caption_end)):
-            entry = ttk.Entry(parent, style='VideoEdit.TEntry', textvariable=var, width=9)
-            entry.pack(side='left' if parent is row else 'top', fill='x', expand=parent is row, padx=2, pady=4)
-            entry.bind('<Return>', lambda _: self.apply_caption())
-            self.caption_entries.append(entry)
-        self._label(panel, 'Đầu → cuối trên timeline (giây)', fg=MUTED, size=9).pack(anchor='w')
-        row.pack(fill='x')
-        actions = tk.Frame(panel, bg=PANEL)
-        actions.pack(fill='x', pady=4)
-        self.caption_apply = self._button(actions, 'Áp dụng câu', self.apply_caption, accent=True, side='left')
-        self.caption_delete = self._button(actions, 'Xóa câu', self.delete_caption, side='right')
+        self._build_dialogue(panel)
         inspector = edits
         self.effect_label = self._label(looks, fg=ACCENT, wraplength=190, justify='left')
         self.effect_label.pack(anchor='w', pady=(0, 5))
@@ -418,6 +410,64 @@ class VideoEditor(tk.Toplevel):
         self.saved_label = self._label(footer, bg=BG, fg=ACCENT)
         self.saved_label.pack(side='right', padx=(8, 0))
 
+    def _build_dialogue(self, panel):
+        from omnivoice_worker import VOICE_PRESETS
+
+        self.caption_label = self._label(panel, fg=ACCENT, bold=True)
+        self.caption_label.pack(anchor='w')
+        self.caption_text, self.caption_start, self.caption_end = (tk.StringVar(self) for _ in range(3))
+        self.caption_entries = []
+        edit = self.caption_edit = tk.Frame(panel, bg=PANEL)
+        row = tk.Frame(edit, bg=PANEL)
+        for parent, var in ((edit, self.caption_text), (row, self.caption_start), (row, self.caption_end)):
+            entry = ttk.Entry(parent, style='VideoEdit.TEntry', textvariable=var, width=9)
+            entry.pack(side='left' if parent is row else 'top', fill='x', expand=parent is row, padx=2, pady=2)
+            entry.bind('<Return>', lambda _: self.apply_caption())
+            self.caption_entries.append(entry)
+        self._label(edit, 'Đầu → cuối trên timeline (giây)', fg=MUTED, size=9).pack(anchor='w')
+        row.pack(fill='x')
+        actions = tk.Frame(edit, bg=PANEL)
+        actions.pack(fill='x', pady=2)
+        self.caption_apply = self._button(actions, 'Áp dụng câu', self.apply_caption, accent=True, side='left')
+        self.caption_delete = self._button(actions, 'Xóa câu', self.delete_caption, side='right')
+
+        mix = self.voice_edit = tk.Frame(panel, bg=PANEL)
+        self.voice_fields = self.voice_start, self.voice_gain, self.voice_mute = (
+            tk.StringVar(self), tk.StringVar(self), tk.BooleanVar(self))
+        self._label(mix, textvariable=self.caption_text, anchor='w').pack(fill='x')
+        self._label(mix, 'Bắt đầu (s)       Âm lượng (%)', fg=MUTED, size=9).pack(anchor='w')
+        row = tk.Frame(mix, bg=PANEL)
+        row.pack(fill='x')
+        self.voice_entries = []
+        for var in (self.voice_start, self.voice_gain):
+            entry = ttk.Entry(row, style='VideoEdit.TEntry', textvariable=var, width=7)
+            entry.pack(side='left', padx=(0, 4))
+            entry.bind('<Return>', lambda _: self.apply_voice())
+            self.voice_entries.append(entry)
+        tk.Checkbutton(row, text='Tắt tiếng', variable=self.voice_mute, bg=PANEL, fg=TEXT,
+                       selectcolor=STAGE, activebackground=PANEL, activeforeground=ACCENT).pack(side='right')
+        actions = tk.Frame(mix, bg=PANEL)
+        actions.pack(fill='x', pady=2)
+        self.voice_apply = self._button(actions, 'Áp dụng giọng', self.apply_voice, accent=True, side='left')
+        self.voice_delete = self._button(actions, 'Xóa giọng', self.delete_voice, side='right')
+
+        self.voice_status = tk.StringVar(self)
+        self.voice_label = self._label(panel, textvariable=self.voice_status, fg='#fed67b', size=9, anchor='w')
+        self.voice_label.pack(fill='x', pady=(4, 1))
+        row = tk.Frame(panel, bg=PANEL)
+        row.pack(fill='x')
+        self.voice_speed = tk.StringVar(self, '1.00')
+        self._label(row, '×', fg=MUTED).pack(side='right')
+        ttk.Spinbox(row, from_=0.7, to=5, increment=.05, width=5, textvariable=self.voice_speed).pack(side='right')
+        self.voice_preset = ttk.Combobox(row, state='readonly', width=14,
+                                         values=tuple(name for name, _ in VOICE_PRESETS.values()))
+        self.voice_preset.current(0)
+        self.voice_preset.pack(side='left', fill='x', expand=True, padx=(0, 4))
+        row = tk.Frame(panel, bg=PANEL)
+        row.pack(fill='x', pady=4)
+        self.voice_generate = self._button(row, 'Tạo giọng', self.generate_voice, side='left')
+        self.voice_all = self._button(row, 'Tất cả câu', lambda: self.generate_voice(True), side='right')
+
     @staticmethod
     def _label(parent, text='', *, bg=PANEL, fg=TEXT, size=10, bold=False, **options):
         return tk.Label(parent, text=text, bg=bg, fg=fg,
@@ -439,7 +489,7 @@ class VideoEditor(tk.Toplevel):
 
     def _snapshot(self):
         return (self.project.media, self.project.clips, self.project.effects, self.project.mixer,
-                self.project.captions)
+                self.project.captions, self.project.voices)
 
     def _refresh(self, media_id=None, *, keep_trim=False):
         if not keep_trim:
@@ -472,6 +522,7 @@ class VideoEditor(tk.Toplevel):
     def _select_caption(self, identifier):
         self._cancel_strength_drag()
         self.selected = self.selected_fx = None
+        self._voice_selected = False
         self.selected_caption = identifier
         self.position_ms = self._selected_caption().start_ms
         self._refresh()
@@ -483,7 +534,7 @@ class VideoEditor(tk.Toplevel):
             return
         self._pause()
         if self.project.captions and not messagebox.askyesno('Nhập lại phụ đề',
-                'Thay toàn bộ câu trên timeline bằng bản dịch đã lưu? Có thể hoàn tác.', parent=self):
+                'Thay toàn bộ câu bằng bản dịch đã lưu và bỏ các đoạn giọng liên kết? Có thể hoàn tác.', parent=self):
             return
         try:
             path = self.saved_translation()
@@ -537,6 +588,125 @@ class VideoEditor(tk.Toplevel):
         self._show_block_at(first, last)
         self.notice.set('Đã sửa bản sao trên timeline · Không thay đổi SRT')
         return True
+
+    def _selected_voice(self):
+        return next((v for v in self.project.voices if v.id == self.selected_caption), None)
+
+    def _voice_state(self):
+        return self.project.captions, self.project.voices, self.project.duration_ms
+
+    def generate_voice(self, all_lines=False):
+        from omnivoice_worker import VOICE_PRESETS, checked_voice_options
+        from video_dub_export import installed_config
+
+        if self._voice_stop is not None or not self._resolve_pending():
+            return
+        if not (selected := self._selected_caption()):
+            return
+        self._pause()
+        self._cancel_timeline_drag()
+        rows = self.project.captions if all_lines else (selected,)
+        if all_lines and not messagebox.askyesno('OmniVoice cục bộ',
+                f'Tạo giọng cho {len(rows)} câu và thay giọng cũ? Có thể hoàn tác.', parent=self):
+            return
+        try:
+            speed = float(self.voice_speed.get().strip().replace(',', '.'))
+            preset = tuple(VOICE_PRESETS)[self.voice_preset.current()]
+            checked_voice_options(preset, speed)
+            config = replace(installed_config(), voice=preset, speed=speed)
+        except ValueError:
+            self.notice.set('Nhập tốc độ giọng từ 0,70 đến 5,00×.')
+            return
+        snapshot = self._voice_state()
+        manifest, events = self.manifest, self._voice_events
+        self._voice_stop = threading.Event()
+        job = engine.Job(stop=self._voice_stop, log=lambda text: events.put(('progress', text)),
+                         progress=lambda _, text: events.put(('progress', text)))
+
+        def synthesize():
+            try:
+                takes = generate_voices(manifest, rows, snapshot[1], snapshot[2], config, job)
+                events.put(('done', (snapshot, takes, selected.id)))
+            except engine.Cancelled:
+                events.put(('cancelled', None))
+            except Exception as exc:
+                events.put(('error', str(exc)))
+
+        self.voice_cancel.pack(side='left', padx=4)
+        self._controls()
+        self.notice.set('Đang tạo giọng Việt trên máy…')
+        threading.Thread(target=synthesize, daemon=True).start()
+
+    def cancel_voice(self):
+        if self._voice_stop is not None:
+            self._voice_stop.set()
+            self.notice.set('Đang dừng OmniVoice…')
+
+    def _poll_voice(self):
+        while self._voice_stop is not None:
+            try:
+                kind, value = self._voice_events.get_nowait()
+            except queue.Empty:
+                return
+            cancelled = self._voice_stop.is_set()
+            if kind == 'progress':
+                if not cancelled:
+                    self.notice.set(value)
+                continue
+            self._voice_stop = None
+            self.voice_cancel.pack_forget()
+            self._controls()
+            if kind == 'done':
+                snapshot, takes, selected = value
+                try:
+                    if cancelled:
+                        raise ValueError('Đã dừng tạo giọng.')
+                    if snapshot != self._voice_state() or self._pending() or self._block_drag or self._trim_drag:
+                        raise ValueError('Bản dựng đã đổi. Hãy hoàn tất chỉnh sửa rồi tạo lại giọng.')
+                    self.project.set_voices(takes)
+                except ValueError as exc:
+                    self.notice.set(str(exc))
+                    try:
+                        discard_takes(takes)
+                    except OSError:
+                        self.notice.set(f'{exc} Không dọn được WAV mới.')
+                    return
+                self._voice_selected = self.selected_caption == selected
+                if self._voice_selected:
+                    self.position_ms = self._selected_voice().start_ms
+                self._refresh()
+                if self._voice_selected:
+                    self._scroll_tracks('moveto', 1)
+                    self._reveal_cursor()
+                self.notice.set(f'Đã tạo {len(takes)} đoạn giọng · Kéo để dời, bấm Phát để nghe')
+            elif kind == 'cancelled' or cancelled:
+                self.notice.set('Đã dừng tạo giọng.')
+            else:
+                self.notice.set(f'Không tạo được giọng: {value}')
+
+    def apply_voice(self):
+        if not (voice := self._selected_voice()):
+            return False
+        try:
+            start = round(engine.parse_time(self.voice_start.get()) * 1000)
+            gain = self.voice_gain.get().strip()
+            if not gain.isdecimal():
+                raise ValueError('Nhập âm lượng giọng từ 0 đến 200%.')
+            self.project.update_voice(voice.id, start, int(gain), self.voice_mute.get())
+        except (ValueError, OverflowError) as exc:
+            self.notice.set(f'Không sửa được giọng: {exc}')
+            return False
+        self.position_ms = start
+        self._refresh()
+        self._reveal_cursor()
+        self.notice.set('Đã đặt mốc và âm lượng giọng · Không dời phụ đề')
+        return True
+
+    def delete_voice(self):
+        if self._resolve_pending() and (voice := self._selected_voice()):
+            self.project.remove_voice(voice.id)
+            self._refresh()
+            self.notice.set('Đã bỏ đoạn giọng · Giữ phụ đề và WAV để hoàn tác')
 
     def _selected_fx(self):
         return next((b for b in self.project.effects if b.id == self.selected_fx), None)
@@ -723,11 +893,30 @@ class VideoEditor(tk.Toplevel):
         if self.selected or self.selected_fx:
             self.selected_caption = None
         caption = self._selected_caption()
+        voice = self._selected_voice()
+        if not voice:
+            self._voice_selected = False
         if caption:
             self.inspector_tabs.pack_forget()
             self.caption_panel.pack(fill='both', expand=True)
+            self.caption_edit.pack_forget()
+            self.voice_edit.pack_forget()
+            edit = self.voice_edit if self._voice_selected else self.caption_edit
+            edit.pack(fill='x', before=self.voice_label)
             warning = ' · Kiểm tra lời đã cắt' if caption.partial else ''
-            self.caption_label.configure(text='Phụ đề Việt' + warning)
+            title = 'Phụ đề Việt' + warning
+            status = 'OmniVoice · Mẫu và tốc độ tạo giọng'
+            self.voice_generate.configure(text='Tạo lại giọng' if voice else 'Tạo giọng')
+            self.caption_delete.configure(text='Xóa câu + giọng' if voice else 'Xóa câu')
+            if voice:
+                status = voice.problem(caption, self.project.duration_ms) or 'OmniVoice · Đã có giọng riêng'
+                if self._voice_selected:
+                    title = f'Giọng Việt · {(voice.end_ms-voice.start_ms)/1000:.3f} s'
+                    self._voice_values = (f'{voice.start_ms/1000:.3f}', str(voice.audio.gain), voice.audio.muted)
+                    for field, value in zip(self.voice_fields, self._voice_values):
+                        field.set(value)
+            self.voice_status.set(status)
+            self.caption_label.configure(text=title)
             self._caption_values = (f'{caption.start_ms / 1000:.3f}', f'{caption.end_ms / 1000:.3f}', caption.text)
             for field, value in zip((self.caption_start, self.caption_end, self.caption_text), self._caption_values):
                 field.set(value)
@@ -904,8 +1093,11 @@ class VideoEditor(tk.Toplevel):
         return self.selected_caption is not None and self._caption_values != (
             self.caption_start.get(), self.caption_end.get(), self.caption_text.get())
 
+    def _voice_pending(self):
+        return self._voice_selected and self._voice_values != tuple(v.get() for v in self.voice_fields)
+
     def _pending(self):
-        return self._trim_pending() or self._fx_pending() or self._caption_pending()
+        return self._trim_pending() or self._fx_pending() or self._caption_pending() or self._voice_pending()
 
     def _save_status(self):
         pending = self._pending()
@@ -915,6 +1107,13 @@ class VideoEditor(tk.Toplevel):
         self.save_button.state(['!disabled'] if dirty else ['disabled'])
 
     def _resolve_pending(self):
+        if self._voice_pending():
+            answer = messagebox.askyesnocancel('Giọng chưa áp dụng', 'Áp dụng thay đổi giọng trước khi tiếp tục?', parent=self)
+            if answer is None:
+                return False
+            if answer:
+                return self.apply_voice()
+            self._inspector()
         if self._caption_pending():
             answer = messagebox.askyesnocancel('Phụ đề chưa áp dụng', 'Áp dụng thay đổi câu trước khi tiếp tục?', parent=self)
             if answer is None:
@@ -957,6 +1156,8 @@ class VideoEditor(tk.Toplevel):
             may_split = start < self.position_ms < start + clip.duration_ms
         self._save_status()
         for control, enabled in (
+            (self.voice_generate, self._voice_stop is None and bool(self.selected_caption)),
+            (self.voice_all, self._voice_stop is None and bool(self.selected_caption)),
             (self.caption_import, bool(ids) and self.saved_translation is not None),
             (self.caption_add, self.position_ms < self.project.duration_ms),
             (self.append_button, bool(self.media_list.selection())),
@@ -1011,7 +1212,11 @@ class VideoEditor(tk.Toplevel):
         fx_fields = (self.fx_start.get(), self.fx_end.get()) if self._fx_pending() else None
         caption_fields = (self.caption_start, self.caption_end, self.caption_text)
         draft = [v.get() for v in caption_fields] if self._caption_pending() else None
+        voice_draft = [v.get() for v in self.voice_fields] if self._voice_pending() else None
         self._refresh(selected, keep_trim=not self._seed_import)
+        if voice_draft:
+            for var, value in zip(self.voice_fields, voice_draft):
+                var.set(value)
         if draft:
             for var, value in zip(caption_fields, draft):
                 var.set(value)
@@ -1096,6 +1301,8 @@ class VideoEditor(tk.Toplevel):
             self._refresh()
 
     def save(self):
+        if self._voice_pending() and not self.apply_voice():
+            return False
         if self._caption_pending() and not self.apply_caption():
             return False
         if self._trim_pending() and not self.trim():
@@ -1133,7 +1340,7 @@ class VideoEditor(tk.Toplevel):
 
         if self._export_stop is not None or not self.project.clips:
             return
-        media, clips, effects, mixer, captions = self._snapshot()
+        media, clips, effects, mixer, captions, voices = self._snapshot()
         events = self._export_events
         self._export_stop = threading.Event()
         job = engine.Job(log=lambda _: None, progress=lambda p, text: events.put(('progress', (p, text))),
@@ -1141,7 +1348,9 @@ class VideoEditor(tk.Toplevel):
 
         def render():
             try:
-                events.put(('done', export_timeline(media, clips, path, job, effects=effects, mixer=mixer, captions=captions)))
+                output = export_timeline(media, clips, path, job, effects=effects, mixer=mixer,
+                                         captions=captions, voices=voices)
+                events.put(('done', output))
             except engine.Cancelled:
                 events.put(('cancelled', None))
             except Exception as exc:
@@ -1179,11 +1388,14 @@ class VideoEditor(tk.Toplevel):
         return 'break'
 
     def _undo_key(self, event):
-        if event.widget not in (self.in_entry, self.out_entry, self.effect_entry, *self.caption_entries):
+        if event.widget not in (self.in_entry, self.out_entry, self.effect_entry, *self.caption_entries, *self.voice_entries):
             self.undo()
             return 'break'
 
     def close(self):
+        if self._voice_stop is not None:
+            self.notice.set('Hãy đợi tạo giọng xong hoặc bấm Dừng giọng trước khi đóng.')
+            return False
         if self._export_stop is not None:
             self.notice.set('Hãy đợi xuất xong hoặc bấm Dừng xuất trước khi đóng.')
             return False
@@ -1200,6 +1412,7 @@ class VideoEditor(tk.Toplevel):
             if timer is not None:
                 self.after_cancel(timer)
         self._import_stop.set()
+        self.cancel_voice()
         if self._export_stop is not None:
             self._export_stop.set()
         self.audio.stop()
@@ -1230,13 +1443,15 @@ class VideoEditor(tk.Toplevel):
         canvas.delete('all')
         video_end = self.project.duration_ms
         total = max(video_end, max((block.end_ms for block in self.project.effects), default=0),
-                    self.project.captions[-1].end_ms if self.project.captions else 0)
+                    self.project.captions[-1].end_ms if self.project.captions else 0,
+                    self.project.voices[-1].end_ms if self.project.voices else 0)
         viewport = max(1, canvas.winfo_width())
         width = viewport * self._zoom
         self._px_per_ms = max(1, width - 24) / max(total, 1000)
         self._top_lane = max((c.track_index for c in self.project.clips), default=0)
         self._rows = 60 * self._top_lane
-        self._track_end = end_y = TRACK_END + self._rows + (38 if self.project.captions else 0)
+        extra_lanes = int(bool(self.project.captions)) + int(bool(self.project.voices))
+        self._track_end = end_y = TRACK_END + self._rows + 38 * extra_lanes
         canvas.configure(scrollregion=(0, 0, width, end_y))
         gutter = self.gutter
         gutter.delete('all')
@@ -1321,26 +1536,39 @@ class VideoEditor(tk.Toplevel):
                                    text=title if len(title) <= chars else title[:chars - 1] + '…',
                                    font=('TkDefaultFont', 9, 'bold'))
         if self.project.captions:
-            self._draw_caption_lane()
+            self._draw_dialogue_lane(self.project.captions, voice=False)
+        if self.project.voices:
+            self._draw_dialogue_lane(self.project.voices, voice=True)
         self._draw_cursor()
         self._draw_trim_guide()
 
-    def _draw_caption_lane(self):
-        top, bottom = CAPTION_TOP + self._rows, CAPTION_BOTTOM + self._rows
+    def _draw_dialogue_lane(self, rows, *, voice):
+        top, bottom = (VOICE_TOP, VOICE_BOTTOM) if voice else (CAPTION_TOP, CAPTION_BOTTOM)
+        top, bottom = top + self._rows, bottom + self._rows
         center = (top + bottom) // 2
-        self.gutter.create_text(9, center, text='Phụ đề', anchor='w', fill='#fed67b')
-        for c in self.project.captions:
+        color = '#83d9a4' if voice else '#fed67b'
+        self.gutter.create_text(9, center, text='Giọng Việt' if voice else 'Phụ đề', anchor='w', fill=color)
+        captions = {c.id: c for c in self.project.captions} if voice else {}
+        length = self.project.duration_ms
+        for c in rows:
             drag = self._block_drag
-            draft = drag and drag.block.id == c.id
+            draft = drag and drag.block == c
             first, last = (drag.start_ms, drag.end_ms) if draft else (c.start_ms, c.end_ms)
             left, right = self._x(first), self._x(last)
-            self.timeline.create_rectangle(left, top, max(left + 1, right - 1), bottom, tags='caption',
-                                           fill='#795128' if c.id == self.selected_caption else '#523f35',
-                                           outline=ACCENT if c.id == self.selected_caption else '#fed67b',
-                                           dash=(4, 2) if draft else ())
+            active = c.id == self.selected_caption and voice == self._voice_selected
+            if voice:
+                issue = c.problem(captions.get(c.id), length)
+                level = 'Tắt' if not c.audio.factor else f'{c.audio.gain}%'
+                label = ('! ' if issue else '') + f'{level} · {c.text}'
+                fill = '#743847' if issue else '#267160' if active else '#184441'
+            else:
+                label = ('! ' if c.partial else '') + c.text
+                fill = '#795128' if active else '#523f35'
+            self.timeline.create_rectangle(left, top, max(left + 1, right - 1), bottom,
+                                           tags='voice' if voice else 'caption', fill=fill,
+                                           outline=ACCENT if active else color, dash=(4, 2) if draft else ())
             count = int((right - left - 18) / 9)
             if count > 1:
-                label = ('! ' if c.partial else '') + c.text
                 self.timeline.create_text(left + 8, center, text=label if len(label) <= count else label[:count-1] + '…',
                                           anchor='w', fill=TEXT, font=('TkDefaultFont', 9, 'bold'))
 
@@ -1411,6 +1639,8 @@ class VideoEditor(tk.Toplevel):
         return None
 
     def _block_edge(self, block, x):
+        if isinstance(block, Voice):
+            return 'body'  # A take moves as a whole; never trim speech with the mouse.
         left, right = self._x(block.start_ms), self._x(block.end_ms)
         if right - left >= 3 * TRIM_GRIP:
             if x < left + TRIM_GRIP:
@@ -1470,6 +1700,8 @@ class VideoEditor(tk.Toplevel):
         first, last = block.start_ms, block.end_ms
         lower, upper = 0, max(last, self.project.duration_ms)
         lane = self.project.captions if isinstance(block, Caption) else self.project.effects
+        if isinstance(block, Voice):
+            lane = self.project.voices
         for other in lane:
             if other.end_ms <= first:
                 lower = other.end_ms
@@ -1490,14 +1722,16 @@ class VideoEditor(tk.Toplevel):
         self._cancel_timeline_drag()
         self._ignore_drag = False
         ms = self._time_at(event)
-        if block := self._fx_under_pointer(event) or self._caption_under_pointer(event):
+        if block := (self._fx_under_pointer(event) or self._caption_under_pointer(event)
+                     or self._block_under_pointer(event, self.project.voices, VOICE_TOP, VOICE_BOTTOM)):
             if self._pending():
                 self._ignore_drag = True
                 self._resolve_pending()
                 return
             self._cancel_strength_drag()
             self.selected = self.selected_fx = self.selected_caption = None
-            if isinstance(block, Caption):
+            self._voice_selected = isinstance(block, Voice)
+            if isinstance(block, (Caption, Voice)):
                 self.selected_caption = block.id
             else:
                 self.selected_fx = block.id
@@ -1569,7 +1803,10 @@ class VideoEditor(tk.Toplevel):
             return
         if block_drag := self._block_drag:
             caption = isinstance(block_drag.block, Caption)
+            voice = isinstance(block_drag.block, Voice)
             top, bottom = (CAPTION_TOP, CAPTION_BOTTOM) if caption else (FX_TOP, FX_BOTTOM)
+            if voice:
+                top, bottom = VOICE_TOP, VOICE_BOTTOM
             if not (top <= self.timeline.canvasy(event.y) - self._rows <= bottom and 0 <= event.x < self.timeline.winfo_width()):
                 self._cancel_timeline_drag()
                 self._ignore_drag = False
@@ -1578,7 +1815,9 @@ class VideoEditor(tk.Toplevel):
             self._block_drag = None
             block = block_drag.block
             try:
-                if caption:
+                if voice:
+                    self.project.update_voice(block.id, first, block.audio.gain, block.audio.muted)
+                elif caption:
                     self.project.update_caption(block.id, first, last, block.text)
                 else:
                     self.project.update_effect(block.id, first, last, block.effect, block.strength)
@@ -1590,7 +1829,8 @@ class VideoEditor(tk.Toplevel):
                 self._refresh()
                 self._show_block_at(first, last)
                 if (first, last) != (block.start_ms, block.end_ms):
-                    self.notice.set('Đã đổi mốc phụ đề · Có thể hoàn tác' if caption else 'Đã đổi mốc FX · Có thể hoàn tác')
+                    kind = 'giọng' if voice else 'phụ đề' if caption else 'FX'
+                    self.notice.set(f'Đã đổi mốc {kind} · Có thể hoàn tác')
             return
         if drag := self._trim_drag:
             if not (self._lane_at(event) == drag.clip.track_index and 0 <= event.x < self.timeline.winfo_width()):
@@ -1689,10 +1929,11 @@ class VideoEditor(tk.Toplevel):
     def _sync_audio(self, position):
         if self._audio_muted or self._audio_clip is _MIX_PLAYING:
             return
-        if needs_mix(self.project.clips, self.project.mixer):
+        if self.project.voices or needs_mix(self.project.clips, self.project.mixer):
             self._audio_clip = _MIX_PLAYING
             try:
-                self.audio.play_mix(self.project.media, self.project.clips, self.project.mixer, position)
+                self.audio.play_mix(self.project.media, self.project.clips, self.project.mixer, position,
+                                    self.project.voices, self.project.captions)
             except (OSError, ValueError) as exc:
                 self.notice.set(f'Không phát được tiếng: {exc}')
             return
@@ -1816,4 +2057,5 @@ class VideoEditor(tk.Toplevel):
         self._poll_id = self.after(20, self._poll_preview)
         self._poll_import()
         if self.winfo_exists():
+            self._poll_voice()
             self._poll_export()

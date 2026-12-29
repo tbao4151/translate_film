@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 
 from engine import Job, check_tools
 from video_edit_effects import filters
-from video_edit_audio import Sound, mix_graph, outgoing_fades
+from video_edit_audio import Sound, add_voice_input, mix_graph, outgoing_fades
+from video_edit_voice import voice_pcm
 from video_edit_project import (Clip, EffectBlock, Media, VIDEO_FORMATS, DEFAULT_MIXER,
                                 needs_mix, ordered_clips, placements)
 
@@ -116,9 +117,13 @@ def _run_graph(cmd, graph, output, job, progress):
         job.run(cmd, line_callback=progress)
 
 
-def _render_scene(media, clips, effects, inputs, output, job, mixer, captions):
+def _render_scene(media, clips, effects, inputs, output, job, mixer, captions, voices):
     length = max(start + c.duration_ms for start, c in placements(clips))
     total = max(1, (length * _FPS + 500) // 1000)
+    # Nearest-frame rounding must not discard the last 1–16 ms of a take.
+    for voice in voices:
+        if voice.audio.factor and voice.end_ms <= length:
+            total = max(total, (voice.end_ms * _FPS + 999) // 1000)
     samples = total * _SAMPLES_PER_FRAME
     cmd = [*_FFMPEG, '-filter_complex_threads', '2']
     graph = [f'color=black:s=1280x720:r=30,trim=end_frame={total}[base]']
@@ -196,7 +201,15 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer, captions):
         graph.append(f'[{picture}][{len(clips)}:v]overlay=y=H-h[subtitled]')
         picture = 'subtitled'
     graph.append(f'[{picture}]format=yuv420p[v]')
-    graph.extend(mix_graph(sounds, samples))
+    voice_index = None
+    if voices:
+        lane = output.parent / 'voice.f32le'
+        with lane.open('xb') as dest:
+            for chunk in voice_pcm(voices, captions, 0, length, job=job):
+                dest.write(chunk)
+        voice_index = len(clips) + int(bool(captions))
+        add_voice_input(cmd, lane)
+    graph.extend(mix_graph(sounds, samples, voice_index))
     filters_text = ';'.join(graph)
     cmd.extend(['-filter_complex', filters_text, '-map', '[v]', '-map', '[a]', '-map_metadata', '-1',
                 '-map_chapters', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
@@ -206,7 +219,7 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer, captions):
 
 
 def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path, job: Job,
-                    effects: tuple[EffectBlock, ...] = (), *, mixer=DEFAULT_MIXER, captions=()) -> Path:
+                    effects: tuple[EffectBlock, ...] = (), *, mixer=DEFAULT_MIXER, captions=(), voices=()) -> Path:
     """Export a timeline snapshot; leave sources and existing outputs untouched."""
     job.check()
     if not clips:
@@ -258,8 +271,8 @@ def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path
     with TemporaryDirectory(prefix='.vietsub-edit-', dir=target.parent) as folder:
         staged = Path(folder)
         output = staged / 'timeline.mp4'
-        if captions or needs_mix(clips, mixer) or any(c.advanced or media[c.media_id].image for c in clips):
-            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job, mixer, captions)
+        if voices or captions or needs_mix(clips, mixer) or any(c.advanced or media[c.media_id].image for c in clips):
+            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job, mixer, captions, voices)
         else:
             count = len(segments)
             # Round cumulative cuts, reserving at least one frame per clip.

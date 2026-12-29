@@ -25,7 +25,12 @@ Chỉ đánh dấu khớp sau khi thử cùng một thao tác trong CapCut Deskt
 3. **Phụ đề và giọng Việt:** hiển thị câu trên timeline, nghe và dời từng đoạn giọng, chỉnh âm lượng tương đối với tiếng gốc; kiểm tra phụ đề và tiếng Việt ở đầu, giữa và cuối MP4.
 4. **Hiệu ứng và chuyển động:** thử chồng hiệu ứng, chỉnh cường độ, nội suy keyframe/ramp và chuyển cảnh; xác nhận các mốc đầu/giữa/cuối khớp giữa khung xem và bản xuất.
 
-Ưu tiên ghép các công cụ Vietsub đã có vào bàn dựng: dùng vùng theo thời gian và bước render làm sạch cho che mờ/thay logo; giữ khác biệt giữa vùng làm sạch bám nguồn và ảnh phủ đặt theo mốc bản dựng. BaoNghia đã ánh xạ phụ đề theo từng lần video gốc xuất hiện trên V1. Tích hợp vùng làm sạch và thay clip giọng theo ID câu vẫn chưa có.
+Ưu tiên ghép các công cụ Vietsub đã có vào bàn dựng: dùng vùng theo thời gian và bước render làm sạch cho che mờ/thay logo; giữ khác biệt giữa vùng làm sạch bám nguồn và ảnh phủ đặt theo mốc bản dựng. BaoNghia đã ánh xạ phụ đề theo từng lần video gốc xuất hiện trên V1. Tạo lại giọng theo ID câu đã có trên bàn dựng; vùng làm sạch vẫn dùng quy trình Vietsub riêng.
+
+### Ca thử giọng Việt — 29/12/2026
+
+- Mở BaoNghia trên Windows với video tổng hợp 8 s không có tiếng. Tạo riêng câu thứ hai bằng OmniVoice CPU, đặt giọng ở 2,250 s và 85%, giữ phụ đề ở 1,500–5,800 s, lưu rồi đọc lại. WAV dài 1,960 s. Đỉnh PCM của bản nghe thử và AAC giải mã lần lượt là 10.229 và 10.221 trong khoảng giọng, bằng 0 khi đo trước và sau đoạn đó. FFplay dùng thiết bị giả lập, chưa đánh giá phát âm hay độ trễ loa.
+- Ca ngoại tuyến dùng PCM tổng hợp: kéo giọng không dời chữ; tạo lại sau khi sửa lời không nhân đôi, giữ mốc và âm lượng. Giọng sai lời không phát, xuất bị chặn cho đến khi sửa hoặc tắt. Đây là kết quả trong BaoNghia, **chưa xác nhận khớp CapCut**; cây UI Automation của CapCut vẫn chỉ có cửa sổ modal.
 
 ### Ca thử phụ đề — 29/12/2026
 

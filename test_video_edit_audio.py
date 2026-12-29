@@ -23,6 +23,73 @@ class PreviewAudioTest(unittest.TestCase):
                         '-c:a', 'aac', '-aac_coder', 'twoloop', str(cls.source)],
                        check=True, timeout=25)
 
+    def test_voice_stop_reaps_process_after_short_ui_timeout(self):
+        import sys
+        from threading import Event
+        from video_edit_audio import PreviewAudio
+        reaped = Event()
+        player = PreviewAudio()
+        with subprocess.Popen([sys.executable, '-I', '-c', 'import sys; sys.stdin.read()'],
+                              stdin=subprocess.PIPE) as process:
+            player.decoder = process
+            wait = process.wait
+
+            def slow_wait(timeout=None):
+                if timeout is not None:
+                    raise subprocess.TimeoutExpired(process.args, timeout)
+                wait()
+                reaped.set()
+
+            with patch.object(process, 'wait', slow_wait):
+                player.stop()
+                self.assertTrue(reaped.wait(2), 'Dropped a process that had not yet exited')
+
+    def test_voice_pipe_handles_decoder_exit_before_first_write(self):
+        import sys
+        from video_edit_audio import _feed_voice
+        with subprocess.Popen([sys.executable, '-I', '-c', 'pass'], stdin=subprocess.PIPE) as decoder:
+            decoder.wait(timeout=5)
+            try:
+                _feed_voice(decoder.stdin, [bytes(1920)])
+            except OSError as exc:
+                self.fail(f'Closed decoder crashed the feeder: {exc}')
+            self.assertTrue(decoder.stdin.closed)
+
+    def test_voice_pcm_mixes_seeks_and_suppresses_stale_or_muted_speech(self):
+        from video_edit_project import Media, Project
+        import video_edit_audio as audio
+        from test_video_edit_voice import render_voices
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'timeline.json'
+        p = Project(path)
+        p.append(p.add_video(Media(self.source, 3000, True)))
+        key = p.add_caption(0, 500, 'Xin chào!')
+        other = p.add_caption(1200, 1800, 'Lời hai')
+        self.assertTrue(hasattr(p, 'set_voices'))
+        p.set_voices(render_voices(path, p, p.captions))
+        p.update_voice(key, 200, 100, False)
+
+        def peak(start, offset=0):
+            cmd, chunks = audio.preview_mix(p.media, p.clips, p.mixer, start, p.voices, p.captions)
+            data = subprocess.check_output(cmd, input=b''.join(chunks), timeout=10)
+            self.assertEqual(len(data), 192*(3000-start))
+            return max(map(abs, array('h', data[offset*192:(offset+80)*192])))
+
+        self.assertLess(peak(0), 10)
+        level = peak(0, 300)
+        self.assertGreater(level, 2400)
+        self.assertAlmostEqual(peak(350), level, delta=10)
+        self.assertLess(peak(350, 300), 10)
+        self.assertGreater(peak(1300), peak(2000)+900)
+        p.update_voice(key, 200, 50, False)
+        self.assertAlmostEqual(peak(350), level/2, delta=10)
+        p.update_voice(key, 200, 100, True)
+        self.assertLess(peak(350), 10)
+        p.undo()
+        p.update_caption(key, 0, 500, 'Thay lời')
+        self.assertLess(peak(350), 10)
+        p.remove_voice(other)
+        self.assertGreater(peak(1300), 2200)
+
     def test_mix_schedules_layers_gain_mute_and_seek_in_pcm(self):
         import video_edit_audio as audio
         from video_edit_project import Media, Project
@@ -92,6 +159,30 @@ class PreviewAudioTest(unittest.TestCase):
                 self.fail(f'Cannot start the mixed preview: {exc}')
             self.assertLess(len(subprocess.list2cmdline(player.decoder.args)), 32767)
             self.assertIsNone(player.poll_error())
+
+    @unittest.skipUnless(shutil.which('ffplay'), 'requires FFplay')
+    def test_voice_long_ramp_graph_does_not_consume_speech_pipe(self):
+        from video_edit_project import Media, Project
+        from video_edit_audio import PreviewAudio
+        from test_video_edit_voice import render_voices
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'timeline.json'
+        p = Project(path)
+        media = p.add_video(Media(self.source, 3000, True))
+        for _ in range(18):
+            p.set_speed(p.append(media), 50, 150)
+        p.add_caption(0, 500, 'Xin chào!')
+        self.assertTrue(hasattr(p, 'set_voices'))
+        p.set_voices(render_voices(path, p, p.captions))
+        with patch.dict(os.environ, {'SDL_AUDIODRIVER': 'dummy'}):
+            player = PreviewAudio()
+            self.addCleanup(player.stop)
+            try:
+                player.play_mix(p.media, p.clips, p.mixer, 0, p.voices, p.captions)
+            except TypeError as exc:
+                self.fail(str(exc))
+            self.assertLess(len(subprocess.list2cmdline(player.decoder.args)), 32767)
+            self.assertIsNone(player.poll_error())
+            player.stop()
 
     def test_pcm_starts_at_the_requested_cut_and_stops_at_the_end(self):
         from video_edit_audio import audio_command

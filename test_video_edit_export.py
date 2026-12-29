@@ -80,6 +80,56 @@ class TimelineExportTest(unittest.TestCase):
                           '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1')
         return max(map(abs, array('h', pcm)))
 
+    def test_voice_at_unaligned_video_end_keeps_last_samples(self):
+        from video_edit_project import Project
+        from test_video_edit_voice import render_voices
+        path = self.dest.with_suffix('.json')
+        p = Project(path)
+        clip = p.append(p.add_video(self.media['portrait']))
+        p.trim(clip, 0, 1015)
+        p.add_caption(615, 1015, 'Xin chào!')
+        p.set_voices(render_voices(path, p, p.captions))
+        self.export(p.media, p.clips, captions=p.captions, voices=p.voices)
+        self.assertGreaterEqual(self.video_duration(), 1.015)
+        data = self.ffmpeg('-i', self.dest, '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1')
+        pcm = array('h', data)
+        self.assertGreater(max(map(abs, pcm[1002 * 48:1012 * 48])), 1000)
+
+    def test_voice_aac_and_subtitles_share_timeline_reject_stale_or_damaged_assets(self):
+        from video_edit_project import Project
+        from test_video_edit_voice import render_voices
+        path = self.dest.with_suffix('.json')
+        p = Project(path)
+        p.append(p.add_video(self.media['landscape']))
+        key = p.add_caption(0, 800, 'Xin chào!')
+        self.assertTrue(hasattr(p, 'set_voices'))
+        p.set_voices(render_voices(path, p, p.captions))
+        p.update_voice(key, 250, 100, False)
+
+        def export():
+            return self.export(p.media, p.clips, captions=p.captions, voices=p.voices)
+
+        p.update_caption(key, 0, 800, 'Lời khác')
+        with self.assertRaisesRegex(ValueError, 'tạo lại'):
+            export()
+        self.assertFalse(self.dest.exists())
+        p.undo()
+        original = p.voices[0].path.read_bytes()
+        p.voices[0].path.write_bytes(original[:-100])
+        with self.assertRaises(ValueError):
+            export()
+        self.assertFalse(self.dest.exists())
+        p.voices[0].path.write_bytes(original)
+        export()
+        self.assertLess(self.peak_audio('0.05'), 60)
+        self.assertGreater(self.peak_audio('0.33'), 1800)
+        self.assertLess(self.peak_audio('0.8'), 60)
+        self.assertGreater(self.peak_audio('1.5'), 700)
+        self.assertAlmostEqual(self.video_duration(), 2, places=2)
+        raw = self.ffmpeg('-ss', '0.4', '-i', self.dest, '-an', '-frames:v', '1', '-vf',
+                          'crop=800:180:240:540,format=gray', '-threads:v', '1', '-f', 'rawvideo', 'pipe:1')
+        self.assertGreater(max(raw), 225)
+
     def test_caption_pixels_after_fx_at_half_open_frame_boundaries(self):
         from video_edit_project import Project
         p = Project(self.dest.with_suffix('.json'))

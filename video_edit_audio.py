@@ -1,12 +1,15 @@
 """Shared local FFmpeg mixer for the editor's PCM monitor and AAC export."""
 from dataclasses import dataclass
+import errno
 from pathlib import Path
 import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 
 from engine import NO_WINDOW
+from video_edit_voice import voice_pcm
 from video_edit_project import Clip, VIDEO_FORMATS, ordered_clips, placements
 
 
@@ -58,7 +61,13 @@ def _retime(graph, stream, clip, skip, name):
     return name
 
 
-def mix_graph(sounds, samples):
+def add_voice_input(cmd, source):
+    protocol = 'pipe' if source == 'pipe:0' else 'file'
+    cmd.extend(['-protocol_whitelist', protocol, '-f', 'f32le', '-ar', '24000', '-ac', '1',
+                '-probesize', '32', '-analyzeduration', '1', '-i', str(source)])
+
+
+def mix_graph(sounds, samples, voice_index=None):
     """Apply the fades on clip time even when preview starts inside a join."""
     graph = [f'anullsrc=r=48000:cl=stereo,atrim=end_sample={samples}[bed]']
     labels = ['[bed]']
@@ -82,6 +91,10 @@ def mix_graph(sounds, samples):
         chain.extend(['asetpts=N/SR/TB', f'volume={sound.gain}', f'adelay={sound.delay}:all=1'])
         graph.append(f'[{stream}]' + ','.join(chain) + label)
         labels.append(label)
+    if voice_index is not None:
+        graph.append(f'[{voice_index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,'
+                     f'atrim=end_sample={samples},asetpts=N/SR/TB[voice]')
+        labels.append('[voice]')
     # Keep solo levels constant as other clips start/end. Limit peaks without adding latency.
     graph.append(''.join(labels) + f'amix=inputs={len(labels)}:duration=first:normalize=0,'
                  f'alimiter=limit=0.95:level=0:latency=1,apad=whole_len={samples},atrim=end_sample={samples}[a]')
@@ -89,6 +102,10 @@ def mix_graph(sounds, samples):
 
 
 def mix_command(media, clips, mixer, position):
+    return preview_mix(media, clips, mixer, position)[0]
+
+
+def preview_mix(media, clips, mixer, position, voices=(), captions=()):
     clips = ordered_clips(clips)
     fades = outgoing_fades(clips)
     timeline = tuple(placements(clips))
@@ -112,8 +129,25 @@ def mix_command(media, clips, mixer, position):
         cmd.extend(['-protocol_whitelist', 'file', '-format_whitelist', VIDEO_FORMATS,
                     '-ss', f'{clip.source_at(skip) / 1000:.3f}', '-i', str(path)])
         sounds.append(Sound(f'{len(sounds)}:a:0', clip, max(0, start - position), gain, skip, fades.get(clip.id, 0)))
-    graph = ';'.join(mix_graph(sounds, (end - position) * 48))
-    return [*cmd, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1']
+    chunks = None
+    if voices:
+        add_voice_input(cmd, 'pipe:0')
+        chunks = voice_pcm(voices, captions, position, end)
+    graph = ';'.join(mix_graph(sounds, (end - position) * 48, len(sounds) if voices else None))
+    cmd.extend(['-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'])
+    return cmd, chunks
+
+
+def _feed_voice(pipe, chunks):
+    try:
+        with pipe:
+            for chunk in chunks:
+                pipe.write(chunk)
+    except OSError as exc:
+        # When a seek kills the reader, Windows can report EINVAL on flush
+        # rather than EPIPE (same behavior as subprocess.communicate).
+        if exc.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
 
 
 def _local_source(source):
@@ -141,30 +175,32 @@ def audio_command(source, start_ms, duration_ms):
 class PreviewAudio:
     def __init__(self):
         self.decoder = self.player = None
+        self._graph_dir = None
 
     def play(self, source, start_ms, duration_ms):
         self._start(audio_command(source, start_ms, duration_ms))
 
-    def play_mix(self, media, clips, mixer, position):
-        self._start(mix_command(media, clips, mixer, position))
+    def play_mix(self, media, clips, mixer, position, voices=(), captions=()):
+        self._start(*preview_mix(media, clips, mixer, position, voices, captions))
 
-    def _start(self, command):
+    def _start(self, command, chunks=None):
         self.stop()
         ffplay = shutil.which('ffplay')
         if not ffplay:
             raise OSError('Không tìm thấy FFplay. Chỉ xem được hình.')
         options = {'stderr': subprocess.DEVNULL, 'creationflags': NO_WINDOW}
-        if '-filter_complex' in command and len(subprocess.list2cmdline(command).encode('utf-16-le')) >= 65534:
-            # Feed only the graph through an inherited handle, never a rendered soundtrack.
-            index = command.index('-filter_complex')
-            with tempfile.TemporaryFile() as graph:
-                graph.write(command[index+1].encode('ascii'))
-                graph.seek(0)
-                command[index:index+2] = ['-/filter_complex', 'pipe:0']
-                self.decoder = subprocess.Popen(command, stdin=graph, stdout=subprocess.PIPE, **options)
-        else:
-            self.decoder = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **options)
         try:
+            if '-filter_complex' in command and len(subprocess.list2cmdline(command).encode('utf-16-le')) >= 65534:
+                # Keep stdin free for speech; only the filter graph goes on disk.
+                index = command.index('-filter_complex')
+                self._graph_dir = tempfile.TemporaryDirectory(prefix='vietsub-mix-', ignore_cleanup_errors=True)
+                graph = Path(self._graph_dir.name) / 'mix.ffgraph'
+                graph.write_text(command[index+1], encoding='ascii')
+                command[index:index+2] = ['-/filter_complex', str(graph)]
+            source = subprocess.PIPE if chunks is not None else subprocess.DEVNULL
+            self.decoder = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE, **options)
+            if chunks is not None:
+                threading.Thread(target=_feed_voice, args=(self.decoder.stdin, chunks), daemon=True).start()
             self.player = subprocess.Popen(
                 [ffplay, '-hide_banner', '-loglevel', 'error', '-nodisp', '-autoexit',
                  '-protocol_whitelist', 'pipe', '-f', 's16le', '-ar', '48000',
@@ -203,4 +239,7 @@ class PreviewAudio:
                 try:
                     process.wait(timeout=.02)
                 except subprocess.TimeoutExpired:
-                    pass
+                    threading.Thread(target=process.wait, daemon=True).start()
+        if self._graph_dir is not None:
+            self._graph_dir.cleanup()
+            self._graph_dir = None
