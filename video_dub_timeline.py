@@ -141,7 +141,7 @@ def _fit_audio(source: Path, fitted: Path, frames: int, window: int, label: str,
                      '-af', f'atempo={rate:.8f}', '-c:a', 'pcm_s16le', fitted])
             with _read_pcm(fitted, label) as pcm:
                 if pcm.getnframes() <= window:
-                    job.log(f'Long tieng: tu tang toc {label} x{rate:.2f} de vua moc, khong cat am.')
+                    job.log(f'Lồng tiếng: tự tăng tốc {label} ×{rate:.2f} để vừa mốc, không cắt âm.')
                     return True
     return False
 

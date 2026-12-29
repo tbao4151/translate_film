@@ -1,0 +1,1352 @@
+"""A local editing workspace independent of Concat."""
+from dataclasses import dataclass, replace
+from pathlib import Path
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+import engine
+from video_edit_audio import PreviewAudio
+from video_edit_effects import EFFECTS
+from video_edit_preview import PreviewDecoder
+from video_edit_project import Clip, EffectBlock, Project
+
+BG = '#10162a'
+PANEL = '#19233d'
+STAGE = '#0b1021'
+TRACK = '#283655'
+TEXT = '#edf2ff'
+MUTED = '#b1bedc'
+ACCENT = '#80e7e1'
+LINE = '#435783'
+CLIP_TOP, CLIP_BOTTOM = 39, 89
+FX_TOP, FX_BOTTOM = 97, 126
+TRACK_END = 134
+TRIM_GRIP = 7
+
+
+@dataclass
+class _TrimDrag:
+    clip: Clip
+    start: int
+    leading: bool
+    anchor_x: float
+    px_per_ms: float
+    source_edge: int
+
+
+@dataclass
+class _BlockDrag:
+    block: EffectBlock
+    edge: str
+    anchor_x: float
+    px_per_ms: float
+    start_ms: int
+    end_ms: int
+
+
+def _clock(ms):
+    seconds, sub = divmod(ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f'{hours:02d}:{minutes:02d}:{seconds:02d}.{sub:03d}'
+
+
+def _decode(requests, results):
+    decoder = PreviewDecoder()
+    try:
+        while (request := requests.get()) is not None:
+            token, path, position, width, height, effect, strength, timed = request
+            try:
+                result = decoder.read(path, position, width, height, effect, strength, timed)
+            except Exception as exc:
+                result = f'{path.name}: {exc}'
+            results.put((token, result))
+    finally:
+        decoder.close()
+
+
+def _probe(paths, results, stop):
+    media, failures = [], []
+    for path in paths:
+        if stop.is_set():
+            return
+        try:
+            media.append(Project.probe_video(path))
+        except (OSError, ValueError, RuntimeError) as exc:
+            failures.append(str(exc))
+    results.put((media, failures))
+
+
+class VideoEditor(tk.Toplevel):
+    def __init__(self, parent, manifest, source):
+        manifest = Path(manifest)
+        existing = manifest.exists()
+        self.project = Project(manifest)
+        super().__init__(parent)
+        self.manifest = manifest
+        self.title('BaoNghia EditVideo · Vietsub Studio')
+        self.configure(bg=BG)
+        self.geometry(f'{min(1290, self.winfo_screenwidth() - 48)}x'
+                      f'{min(790, self.winfo_screenheight() - 100)}')
+        self.minsize(840, 690)
+        self._has_saved = existing
+        self._trim_values = self._fx_values = ('', '')
+        self.saved_state = self._snapshot() if existing else ({}, (), ())
+        self.selected = self.project.clips[0].id if self.project.clips else None
+        self.position_ms = 0
+        self.playing = False
+        self.audio = PreviewAudio()
+        self._audio_muted = False
+        self._audio_clip = None
+        self.preview_image = None
+        self._drag = None
+        self._trim_drag = None
+        self._ignore_drag = False
+        self.selected_fx = None
+        self._block_drag = None
+        self.fx_preset = tk.StringVar(self, EFFECTS['mono'][0])
+        self.fx_start, self.fx_end = tk.StringVar(self), tk.StringVar(self)
+        self._effect_drag = None
+        self._effect_drag_cancelled = False
+        self.effect_strength_text = tk.StringVar(self)
+        self._zoom = 1.
+        self._token = 0
+        self._request = None
+        self._preview_busy = False
+        self._preview_trim = None
+        self._requests, self._results = queue.Queue(), queue.Queue()
+        self._imports, self._import_stop = queue.Queue(), threading.Event()
+        self._export_events, self._export_stop = queue.Queue(), None
+        self._importing = self._seed_import = False
+        self._poll_id = self._resize_id = None
+        self.in_time, self.out_time = tk.StringVar(self), tk.StringVar(self)
+        self.clock = tk.StringVar(self)
+        self.notice = tk.StringVar(self, 'Video nguồn không bị thay đổi')
+        self._build()
+        self._refresh()
+        for value in (self.in_time, self.out_time, self.fx_start, self.fx_end):
+            value.trace_add('write', lambda *_: self._save_status())
+        self._decoder = threading.Thread(target=_decode, args=(self._requests, self._results), daemon=True)
+        self._decoder.start()
+        self._poll_id = self.after(20, self._poll_preview)
+        self.protocol('WM_DELETE_WINDOW', self.close)
+        self.bind('<Control-s>', self._save_key)
+        self.bind('<Control-z>', self._undo_key)
+        if not existing:
+            self.import_paths((source,), seed=True)
+
+    def _build(self):
+        style = ttk.Style(self)
+        style.configure('VideoEdit.TButton', foreground=TEXT, background=TRACK, padding=(9, 6))
+        style.map('VideoEdit.TButton', background=[('active', LINE), ('disabled', PANEL)],
+                  foreground=[('disabled', '#757a89')])
+        style.configure('VideoEdit.Save.TButton', background=ACCENT, foreground='#101719', padding=(14, 7))
+        style.map('VideoEdit.Save.TButton', background=[('active', '#89ecdc')],
+                  foreground=[('disabled', '#495f5d')])
+        style.configure('VideoEdit.Treeview', rowheight=32, background=PANEL, fieldbackground=PANEL,
+                        foreground=TEXT, borderwidth=0)
+        style.map('VideoEdit.Treeview', background=[('selected', '#284b4a')],
+                  foreground=[('selected', TEXT)])
+        style.configure('VideoEdit.Treeview.Heading', background=TRACK, foreground=MUTED)
+        style.configure('VideoEdit.TNotebook', background=PANEL, borderwidth=0)
+        style.configure('VideoEdit.TNotebook.Tab', background=TRACK, foreground=MUTED, padding=(11, 7))
+        style.map('VideoEdit.TNotebook.Tab', background=[('selected', LINE)],
+                  foreground=[('selected', TEXT)])
+        style.configure('VideoEdit.TEntry', fieldbackground=STAGE, foreground=TEXT, insertcolor=TEXT)
+        style.configure('VideoEdit.Export.TButton', background='#c5b0ff', foreground=STAGE,
+                        padding=(14, 7), font=('TkDefaultFont', 10, 'bold'))
+        style.map('VideoEdit.Export.TButton', background=[('disabled', TRACK), ('active', '#e0d3ff')],
+                  foreground=[('disabled', MUTED)])
+
+        header = tk.Frame(self, bg=BG)
+        header.pack(fill='x', padx=14, pady=10)
+        self._label(header, 'BN', bg='#794ce0', size=14, bold=True, padx=9, pady=6).pack(side='left')
+        brand = tk.Frame(header, bg=BG)
+        brand.pack(side='left', padx=10)
+        self._label(brand, 'BaoNghia EditVideo', bg=BG, size=16, bold=True).pack(anchor='w')
+        self._label(brand, 'VIETSUB STUDIO  /  cre: NVTBao & Vmnghia', bg=BG, fg=MUTED, size=8).pack(anchor='w')
+        self.export_button = ttk.Button(header, text='Xuất MP4', command=self.choose_export,
+                                        style='VideoEdit.Export.TButton')
+        self.export_button.pack(side='right', padx=(8, 0))
+        self.save_button = self._button(header, 'Lưu timeline', self.save, accent=True, side='right')
+
+        # Move a guide while dragging; only resize the preview on release.
+        self.timeline_split = tk.PanedWindow(self, orient='vertical', bg=LINE, bd=0,
+                                             sashwidth=7, sashrelief='raised', opaqueresize=False,
+                                             proxybackground=ACCENT)
+        main = self.workspace_split = tk.PanedWindow(self.timeline_split, orient='horizontal',
+                                                     bg=LINE, bd=0, sashwidth=7, sashrelief='raised',
+                                                     opaqueresize=False, proxybackground=ACCENT)
+        self.timeline_split.add(main, minsize=315, stretch='always')
+        library = self._panel(main, 225, 175, '01   KHO VIDEO')
+        self.import_button = self._button(library, '+  Nhập video', self._choose_media, fill='x', pady=(2, 8))
+        self.append_button = self._button(library, '+  Đưa xuống timeline', self.append,
+                                          side='bottom', fill='x', pady=(7, 0))
+        media_body = tk.Frame(library, bg=PANEL)
+        media_body.pack(fill='both', expand=True)
+        self.media_list = ttk.Treeview(media_body, columns=('time',), selectmode='browse',
+                                       style='VideoEdit.Treeview')
+        self.media_list.heading('#0', text='Tệp')
+        self.media_list.heading('time', text='Giây')
+        self.media_list.column('#0', width=110, minwidth=75)
+        self.media_list.column('time', width=50, stretch=False, anchor='e')
+        scroll = ttk.Scrollbar(media_body, orient='vertical', command=self.media_list.yview)
+        scroll.pack(fill='y', side='right')
+        self.media_list.configure(yscrollcommand=scroll.set)
+        self.media_list.pack(fill='both', expand=True)
+        self.media_list.bind('<<TreeviewSelect>>', lambda _: self._controls())
+        self.media_list.bind('<Double-1>', self._append_clicked_media)
+
+        monitor = self._panel(main, None, 285, '02   XEM TRƯỚC', stretch='always')
+        transport = tk.Frame(monitor, bg=PANEL)
+        transport.pack(side='bottom', fill='x', pady=(8, 0))
+        self._label(transport, textvariable=self.clock, size=10, fg=ACCENT).pack(side='top', anchor='e')
+        self.play_button = self._button(transport, 'Phát', self.toggle_play, side='left')
+        self.audio_button = self._button(transport, 'Tắt tiếng', self._toggle_audio, side='left', padx=(5, 0))
+        holder = tk.Frame(monitor, bg=STAGE)
+        holder.pack(fill='both', expand=True)
+        self.preview = self._label(holder, 'Chưa có clip trên timeline', bg=STAGE, fg=MUTED, wraplength=310)
+        self.preview.place(relwidth=1, relheight=1)
+        holder.bind('<Configure>', self._resized)
+
+        inspector = self._panel(main, 260, 235, '03   THUỘC TÍNH')
+        tabs = self.inspector_tabs = ttk.Notebook(inspector, style='VideoEdit.TNotebook')
+        tabs.pack(fill='both', expand=True)
+        edits = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
+        looks = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
+        tabs.add(edits, text='Cắt clip')
+        tabs.add(looks, text='Hiệu ứng')
+        timed = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
+        tabs.add(timed, text='Làn FX')
+        self.fx_label = self._label(timed, 'Chọn khối trên làn FX', fg=ACCENT, wraplength=190)
+        self.fx_label.pack(anchor='w')
+        self.fx_entries = []
+        for label, variable in (('Bắt đầu (giây)', self.fx_start), ('Kết thúc (giây)', self.fx_end)):
+            self._label(timed, label, fg=MUTED).pack(anchor='w', pady=(3, 0))
+            entry = ttk.Entry(timed, style='VideoEdit.TEntry', textvariable=variable)
+            self.fx_entries.append(entry)
+            entry.pack(fill='x')
+            entry.bind('<Return>', lambda _: self._apply_fx_times())
+            entry.bind('<Control-z>', lambda _: 'break')
+        actions = tk.Frame(timed, bg=PANEL)
+        actions.pack(fill='x', pady=(6, 0))
+        self.fx_apply = self._button(actions, 'Đặt mốc', self._apply_fx_times, side='left')
+        self.fx_delete = self._button(actions, 'Xóa FX', self._delete_fx, side='right')
+        self._button(timed, 'Chỉnh cường độ →', lambda: tabs.select(looks), fill='x', pady=(6, 0))
+        inspector = edits
+        self.effect_label = self._label(looks, fg=ACCENT, wraplength=190, justify='left')
+        self.effect_label.pack(anchor='w', pady=(0, 5))
+        presets = tk.Frame(looks, bg=PANEL)
+        presets.pack(fill='x')
+        presets.columnconfigure((0, 1), weight=1, uniform='presets')
+        self.effect_buttons = {}
+        for index, (effect, (label, color)) in enumerate(EFFECTS.items()):
+            cell = tk.Frame(presets, bg=color, padx=2)
+            cell.grid(row=index // 2, column=index % 2, sticky='ew', padx=2, pady=2)
+            self.effect_buttons[effect] = self._button(cell, label, lambda key=effect: self.set_effect(key), fill='x')
+        amount = tk.Frame(looks, bg=PANEL)
+        amount.pack(fill='x', pady=(7, 0))
+        self._label(amount, 'Cường độ (%)', fg=MUTED).pack(side='left')
+        self.effect_apply = ttk.Button(amount, text='Đặt', width=5, command=self._apply_strength,
+                                       style='VideoEdit.TButton')
+        self.effect_apply.pack(side='right')
+        self.effect_entry = ttk.Entry(amount, width=6, justify='center', style='VideoEdit.TEntry',
+                                      textvariable=self.effect_strength_text)
+        self.effect_entry.pack(side='right', padx=4)
+        self.effect_entry.bind('<Return>', self._apply_strength)
+        self._effect_level = tk.IntVar(self, 100)
+        self.effect_scale = tk.Scale(looks, from_=0, to=100, orient='horizontal', resolution=1, showvalue=False,
+                                     bg=PANEL, fg=TEXT, troughcolor=STAGE, activebackground=ACCENT,
+                                     highlightbackground=PANEL, highlightcolor=ACCENT, borderwidth=1,
+                                     variable=self._effect_level)
+        self.effect_scale.pack(fill='x', pady=(4, 0))
+        self._syncing_strength = False
+        self._effect_level.trace_add('write', self._slide_strength)
+        self.effect_scale.bind('<ButtonPress-1>', self._begin_strength)
+        self.effect_scale.bind('<B1-Motion>', self._guard_strength_motion)
+        self.effect_scale.bind('<ButtonRelease-1>', self._end_strength)
+        for button in (2, 3):
+            for sequence in (f'<ButtonPress-{button}>', f'<B{button}-Motion>', f'<ButtonRelease-{button}>'):
+                self.effect_scale.bind(sequence, lambda _: 'break')
+        self.clip_name = self._label(inspector, 'Chọn một clip', wraplength=200, justify='left', anchor='w',
+                                     height=1, bold=True)
+        self.clip_name.pack(anchor='w', pady=(2, 4))
+        self.clip_bounds = self._label(inspector, fg=MUTED, wraplength=205, justify='left', size=9)
+        self.clip_bounds.pack(anchor='w', pady=(0, 5))
+        self._label(inspector, 'Đầu nguồn (giây)', fg=MUTED).pack(anchor='w')
+        self.in_entry = ttk.Entry(inspector, style='VideoEdit.TEntry', textvariable=self.in_time)
+        self.in_entry.pack(fill='x', pady=(1, 4))
+        self._label(inspector, 'Cuối nguồn (giây)', fg=MUTED).pack(anchor='w')
+        self.out_entry = ttk.Entry(inspector, style='VideoEdit.TEntry', textvariable=self.out_time)
+        self.out_entry.pack(fill='x', pady=(1, 5))
+        self.trim_button = self._button(inspector, 'Áp dụng cắt đầu / cuối', self.trim, fill='x')
+        self._label(inspector, 'Mốc tính từ đầu tệp nguồn.', fg=MUTED, size=9).pack(anchor='w', pady=(5, 0))
+
+        bottom = tk.Frame(self.timeline_split, bg=PANEL, padx=10, pady=8)
+        self.timeline_split.add(bottom, height=255, minsize=255, stretch='never')
+        strip = tk.Frame(bottom, bg=PANEL)
+        strip.pack(fill='x', pady=(0, 6))
+        self._label(strip, '04   TIMELINE', fg=ACCENT, bold=True).pack(side='left', padx=(0, 10))
+        self.undo_button = self._button(strip, 'Hoàn tác', self.undo, side='left')
+        self.split_button = self._button(strip, 'Tách tại vạch', self.split, side='left', padx=4)
+        self.left_button = self._button(strip, '← Dời trái', lambda: self.move(-1), side='left')
+        self.right_button = self._button(strip, 'Dời phải →', lambda: self.move(1), side='left', padx=4)
+        fx_tools = tk.Frame(bottom, bg=PANEL)
+        fx_tools.pack(fill='x', pady=(0, 4))
+        choices = ttk.Combobox(fx_tools, textvariable=self.fx_preset, state='readonly', width=15,
+                               values=tuple(label for key, (label, _) in EFFECTS.items() if key != 'none'))
+        choices.pack(side='left', padx=(0, 4))
+        self.add_fx_button = self._button(fx_tools, '+ FX tại vạch', self._add_fx_from_menu, side='left')
+        self._label(fx_tools, 'Kéo thân để dời · Kéo mép để đổi độ dài', fg=MUTED, size=9).pack(side='left', padx=8)
+        self._button(strip, '+', lambda: self._change_zoom(1.5), side='right')
+        self._button(strip, '−', lambda: self._change_zoom(1 / 1.5), side='right', padx=4)
+        self._label(strip, 'Thu phóng', fg=MUTED).pack(side='right', padx=3)
+        rail = tk.Frame(bottom, bg=PANEL)
+        scrollbar = ttk.Scrollbar(bottom, orient='horizontal')
+        scrollbar.pack(side='bottom', fill='x', padx=(81, 0))
+        rail.pack(fill='both', expand=True)
+        gutter = tk.Frame(rail, bg=TRACK, width=79, height=TRACK_END)
+        gutter.pack(side='left', fill='y', padx=(0, 2))
+        gutter.pack_propagate(False)
+        self._label(gutter, 'V1  VIDEO', bg=TRACK, fg=MUTED, bold=True).pack(pady=(49, 0))
+        self._label(gutter, 'FX', bg=TRACK, fg='#d9c5ff', bold=True).place(x=12, y=100)
+        self.timeline = tk.Canvas(rail, bg=STAGE, height=TRACK_END, highlightthickness=0)
+        self.timeline.pack(side='left', fill='both', expand=True)
+        self.timeline.bind('<Configure>', lambda _: self._draw_timeline())
+        self.timeline.bind('<ButtonPress-1>', self._press)
+        self.timeline.bind('<B1-Motion>', self._motion)
+        self.timeline.bind('<ButtonRelease-1>', self._release)
+        self.timeline.bind('<Motion>', self._timeline_pointer)
+        self.timeline.bind('<Leave>', lambda _: self.timeline.configure(cursor=''))
+        self.bind('<Escape>', self._cancel_timeline_drag)
+        scrollbar.configure(command=self.timeline.xview)
+        self.timeline.configure(xscrollcommand=scrollbar.set)
+        footer = tk.Frame(self, bg=BG)
+        footer.pack(side='bottom', fill='x', padx=14, pady=5)
+        self.timeline_split.pack(fill='both', expand=True, padx=14)
+        self._label(footer, bg=BG, fg=MUTED, textvariable=self.notice, anchor='w').pack(side='left', fill='x', expand=True)
+        self.saved_label = self._label(footer, bg=BG, fg=ACCENT)
+        self.saved_label.pack(side='right', padx=(8, 0))
+
+    @staticmethod
+    def _label(parent, text='', *, bg=PANEL, fg=TEXT, size=10, bold=False, **options):
+        return tk.Label(parent, text=text, bg=bg, fg=fg,
+                        font=('TkDefaultFont', size, 'bold' if bold else 'normal'), **options)
+
+    @staticmethod
+    def _button(parent, text, command, *, accent=False, **pack):
+        button = ttk.Button(parent, text=text, command=command,
+                            style='VideoEdit.Save.TButton' if accent else 'VideoEdit.TButton')
+        button.pack(**pack)
+        return button
+
+    def _panel(self, parent, width, minimum, title, *, stretch='never'):
+        panel = tk.Frame(parent, bg=PANEL, padx=10, pady=8)
+        options = {'width': width} if width is not None else {}
+        parent.add(panel, minsize=minimum, stretch=stretch, **options)
+        self._label(panel, title, fg=ACCENT, bold=True).pack(anchor='w', pady=(0, 8))
+        return panel
+
+    def _snapshot(self):
+        return self.project.media, self.project.clips, self.project.effects
+
+    def _refresh(self, media_id=None, *, keep_trim=False):
+        if not keep_trim:
+            self._cancel_timeline_drag()
+        media = self.project.media
+        items = self.media_list.get_children()
+        selected = self.media_list.selection()
+        if tuple(media) != items:
+            self.media_list.delete(*items)
+            for mid, video in media.items():
+                self.media_list.insert('', 'end', iid=mid, text=video.path.name,
+                                       values=(f'{video.duration_ms / 1000:.2f}',))
+        media_id = media_id or (selected[0] if selected else None)
+        if media_id in media:
+            self.media_list.selection_set(media_id)
+            self.media_list.see(media_id)
+        if self.selected is not None and not any(clip.id == self.selected for clip in self.project.clips):
+            self.selected = None
+        if self.selected_fx and not self._selected_fx():
+            self.selected_fx = None
+        self._inspector()
+        self._draw_timeline()
+        self.seek(self.position_ms)
+
+    def _selected_fx(self):
+        return next((b for b in self.project.effects if b.id == self.selected_fx), None)
+
+    def _add_fx_from_menu(self):
+        for key, (label, _) in EFFECTS.items():
+            if key != 'none' and label == self.fx_preset.get():
+                self.add_timed_effect(key)
+                break
+
+    def add_timed_effect(self, effect):
+        start = self.position_ms
+        self._cancel_timeline_drag()
+        if not self._resolve_pending():
+            return
+        total = self.project.duration_ms
+        if start >= total:
+            self.notice.set('Đặt vạch phát bên trong video để thêm hiệu ứng.')
+            return
+        for block in self.project.effects:
+            if block.start_ms <= start < block.end_ms:
+                self.notice.set('Vị trí này đã có FX. Chọn một khoảng trống trên làn FX.')
+                return
+        end = min(total, start + 3000,
+                  min((b.start_ms for b in self.project.effects if b.start_ms > start), default=total))
+        self._cancel_strength_drag()
+        try:
+            self.selected_fx = self.project.add_effect(start, end, effect)
+        except ValueError as exc:
+            self.notice.set(str(exc))
+            return
+        self.selected = None
+        self.inspector_tabs.select(2)
+        self._refresh()
+        self._show_fx_at(start, end)
+        self.notice.set('Đã thêm hiệu ứng vào làn FX · Kéo thân để dời, kéo mép để đổi độ dài')
+
+    def _apply_fx_times(self):
+        self._commit_fx_times()
+        return 'break'
+
+    def _commit_fx_times(self):
+        self._cancel_timeline_drag()
+        self._cancel_strength_drag()
+        if block := self._selected_fx():
+            try:
+                first, last = (round(float(v.get().strip().replace(',', '.')) * 1000)
+                               for v in (self.fx_start, self.fx_end))
+                if last > max(self.project.duration_ms, block.end_ms):
+                    raise ValueError('Mốc cuối FX vượt phần video có thể chỉnh.')
+                self.project.update_effect(block.id, first, last, block.effect, block.strength)
+            except (ValueError, OverflowError) as exc:
+                self.notice.set(f'Không đặt được mốc FX: {exc}')
+                return False
+            self._refresh()
+            self._show_fx_at(first, last)
+        return True
+
+    def _delete_fx(self):
+        if not self._resolve_pending():
+            return
+        self._cancel_timeline_drag()
+        self._cancel_strength_drag()
+        if block := self._selected_fx():
+            self.project.remove_effect(block.id)
+            self._refresh()
+            self.notice.set('Đã xóa khối FX · Có thể hoàn tác')
+
+    def _show_fx_at(self, first, last):
+        if first < self.project.duration_ms:
+            if not first <= self.position_ms < min(last, self.project.duration_ms):
+                self.seek(first)
+            else:
+                self._request_preview()
+            self._reveal_cursor()
+        else:
+            self._request_preview()
+
+    def set_effect(self, effect):
+        if block := self._selected_fx():
+            if not self._resolve_pending():
+                return
+            block = self._selected_fx()
+            if effect != 'none':
+                self._cancel_strength_drag()
+                self.project.update_effect(block.id, block.start_ms, block.end_ms, effect, block.strength)
+                self._refresh()
+                self._show_fx_at(block.start_ms, block.end_ms)
+            return
+        if self.selected is not None and self._resolve_trim():
+            self._cancel_strength_drag()
+            start, clip = self._selected()
+            self.project.set_effect(clip.id, effect, clip.effect_strength if effect == clip.effect else 100)
+            self._refresh()
+            self._show_effect_at(start, clip)
+
+    def _show_effect_at(self, start, clip):
+        if start <= self.position_ms < start + clip.out_ms - clip.in_ms:
+            self._request_preview()
+        else:
+            self.seek(start)
+            self._reveal_cursor()
+
+    def _strength_target(self):
+        if block := self._selected_fx():
+            return block.id, block.effect, block.strength
+        if selected := self._selected():
+            clip = selected[1]
+            return clip.id, clip.effect, clip.effect_strength
+        return None
+
+    def _begin_strength(self, _event):
+        self._effect_drag_cancelled = False
+        target = self._strength_target()
+        if target and target[1] != 'none':
+            self._pause()
+            self._effect_drag = target[0]
+
+    def _guard_strength_motion(self, _event):
+        if self._effect_drag_cancelled:
+            return 'break'
+
+    def _end_strength(self, _event):
+        dragging, self._effect_drag = self._effect_drag, None
+        self._effect_drag_cancelled = False
+        if dragging is not None and (target := self._strength_target()) and dragging == target[0]:
+            self._set_strength(self._effect_level.get())
+
+    def _cancel_strength_drag(self):
+        if self._effect_drag is not None:
+            self._effect_drag = None
+            self._effect_drag_cancelled = True
+            self._sync_strength(self._strength_target())
+            self._request_preview()
+
+    def _slide_strength(self, *_):
+        if self._syncing_strength:
+            return
+        strength = self._effect_level.get()
+        self.effect_strength_text.set(str(strength))
+        if self._effect_drag is None:
+            self._set_strength(strength)
+        elif block := self._selected_fx():
+            self._show_fx_at(block.start_ms, block.end_ms)
+        elif selected := self._selected():
+            self._show_effect_at(*selected)
+
+    def _apply_strength(self, _event=None):
+        if (target := self._strength_target()) and target[1] != 'none':
+            try:
+                value = self.effect_strength_text.get().strip()
+                if not value.isascii() or not value.isdecimal() or not 0 <= int(value) <= 100:
+                    raise ValueError
+                self._set_strength(int(value))
+            except ValueError:
+                self.effect_strength_text.set(str(target[2]))
+                self.notice.set('Cường độ phải là số nguyên từ 0 đến 100.')
+        return 'break'
+
+    def _sync_strength(self, target):
+        self._syncing_strength = True
+        try:
+            self._effect_level.set(target[2] if target else 100)
+            self.effect_strength_text.set(str(target[2]) if target and target[1] != 'none' else '')
+        finally:
+            self._syncing_strength = False
+
+    def _set_strength(self, strength):
+        if block := self._selected_fx():
+            self.project.update_effect(block.id, block.start_ms, block.end_ms, block.effect, strength)
+            self._show_fx_at(block.start_ms, block.end_ms)
+        elif (selected := self._selected()) and selected[1].effect != 'none':
+            start, clip = selected
+            self.project.set_effect(clip.id, clip.effect, strength)
+            self._show_effect_at(start, clip)
+        else:
+            return
+        self._sync_strength(self._strength_target())
+        self._pause()
+        self._draw_timeline()
+        self._controls()
+
+    def _inspector(self):
+        selected = self._selected()
+        block = self._selected_fx()
+        target = self._strength_target()
+        scope = 'FX theo mốc' if block else 'Cả clip'
+        self.effect_label.configure(text=f'{scope}: {EFFECTS[target[1]][0]}' if target else 'Chọn clip hoặc khối FX')
+        for key, button in self.effect_buttons.items():
+            button.state(['!disabled'] if target and not (block and key == 'none') else ['disabled'])
+            button.configure(style='VideoEdit.Save.TButton' if target and key == target[1]
+                             else 'VideoEdit.TButton')
+        if not target or target[0] != self._effect_drag:
+            self._effect_drag = None
+            self._sync_strength(target)
+        adjustable = bool(target and target[1] != 'none')
+        self.effect_scale.configure(state='normal' if adjustable else 'disabled')
+        for control in (self.effect_entry, self.effect_apply):
+            control.state(['!disabled'] if adjustable else ['disabled'])
+        label = EFFECTS[block.effect][0] if block else 'Chọn khối trên làn FX'
+        if block and block.end_ms > self.project.duration_ms:
+            label += ' · Vượt cuối video'
+        self.fx_label.configure(text=label)
+        self._fx_values = ((f'{block.start_ms / 1000:.3f}', f'{block.end_ms / 1000:.3f}')
+                           if block else ('', ''))
+        self.fx_start.set(self._fx_values[0])
+        self.fx_end.set(self._fx_values[1])
+        for control in (*self.fx_entries, self.fx_apply, self.fx_delete):
+            control.state(['!disabled'] if block else ['disabled'])
+        if selected is None:
+            self.clip_name.configure(text='Chọn một clip')
+            self.clip_bounds.configure(text='')
+            self._trim_values = ('', '')
+        else:
+            start, clip = selected
+            self.clip_name.configure(text=self.project.media[clip.media_id].path.name)
+            end = start + clip.out_ms - clip.in_ms
+            self.clip_bounds.configure(text=f'Timeline\n{_clock(start)} → {_clock(end)}')
+            self._trim_values = (f'{clip.in_ms / 1000:.3f}', f'{clip.out_ms / 1000:.3f}')
+        self.in_time.set(self._trim_values[0])
+        self.out_time.set(self._trim_values[1])
+        self._controls()
+
+    def _placements(self):
+        start = 0
+        for clip in self.project.clips:
+            yield start, clip
+            start += clip.out_ms - clip.in_ms
+
+    def _selected(self):
+        return next(((start, clip) for start, clip in self._placements() if clip.id == self.selected), None)
+
+    def _trim_pending(self):
+        return (self.in_time.get(), self.out_time.get()) != self._trim_values
+
+    def _fx_pending(self):
+        return (self.fx_start.get(), self.fx_end.get()) != self._fx_values
+
+    def _pending(self):
+        return self._trim_pending() or self._fx_pending()
+
+    def _save_status(self):
+        pending = self._pending()
+        dirty = pending or self._snapshot() != self.saved_state
+        text = 'Mốc chưa áp dụng' if pending else 'Chưa lưu' if dirty else 'Đã lưu' if self._has_saved else 'Chưa có thay đổi'
+        self.saved_label.configure(text=text)
+        self.save_button.state(['!disabled'] if dirty else ['disabled'])
+
+    def _resolve_pending(self):
+        if not self._resolve_trim():
+            return False
+        if not self._fx_pending():
+            return True
+        answer = messagebox.askyesnocancel('Mốc FX chưa áp dụng',
+                                            'Áp dụng mốc FX trước khi tiếp tục?', parent=self)
+        if answer is None:
+            return False
+        if answer:
+            return self._commit_fx_times()
+        self._inspector()
+        return True
+
+    def _resolve_trim(self):
+        if not self._trim_pending():
+            return True
+        answer = messagebox.askyesnocancel('Mốc cắt chưa áp dụng',
+                                            'Áp dụng mốc cắt trước khi tiếp tục?', parent=self)
+        if answer is None:
+            return False
+        if answer:
+            return self.trim()
+        self._inspector()
+        return True
+
+    def _controls(self):
+        ids = [clip.id for clip in self.project.clips]
+        has_clip = self.selected in ids
+        selected = self._selected()
+        may_split = False
+        if selected:
+            start, clip = selected
+            may_split = start < self.position_ms < start + clip.out_ms - clip.in_ms
+        self._save_status()
+        for control, enabled in (
+            (self.append_button, bool(self.media_list.selection())),
+            (self.add_fx_button, self.position_ms < self.project.duration_ms),
+            (self.trim_button, has_clip), (self.in_entry, has_clip), (self.out_entry, has_clip),
+            (self.left_button, has_clip and ids.index(self.selected) > 0),
+            (self.right_button, has_clip and ids.index(self.selected) < len(ids) - 1),
+            (self.split_button, may_split), (self.play_button, bool(ids)),
+            (self.export_button, bool(ids) or self._export_stop is not None),
+        ):
+            control.state(['!disabled'] if enabled else ['disabled'])
+
+    def _choose_media(self):
+        self._pause()
+        paths = filedialog.askopenfilenames(parent=self, title='Nhập video cục bộ', filetypes=[
+            ('Video', '*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.ts'), ('Tất cả tệp', '*')])
+        if paths:
+            self.import_paths(paths)
+
+    def import_paths(self, paths, *, seed=False):
+        if self._importing or not self._resolve_pending():
+            return
+        self._pause()
+        self._importing = True
+        self._seed_import = seed
+        self.import_button.state(['disabled'])
+        self.notice.set('Đang đọc thông tin video…')
+        threading.Thread(target=_probe, args=(tuple(paths), self._imports, self._import_stop),
+                         daemon=True).start()
+
+    def _poll_import(self):
+        try:
+            media, failures = self._imports.get_nowait()
+        except queue.Empty:
+            return
+        self._importing = False
+        self.import_button.state(['!disabled'])
+        selected = None
+        for video in media:
+            selected = self.project.add_video(video)
+        if selected and self._seed_import:
+            self.selected = self.project.append(selected)
+        fields = (self.in_time.get(), self.out_time.get()) if self._trim_pending() else None
+        fx_fields = (self.fx_start.get(), self.fx_end.get()) if self._fx_pending() else None
+        self._refresh(selected, keep_trim=not self._seed_import)
+        if fx_fields:
+            self.fx_start.set(fx_fields[0]); self.fx_end.set(fx_fields[1])
+        if fields:
+            self.in_time.set(fields[0]); self.out_time.set(fields[1])
+        self.notice.set('Không nhập được một số tệp' if failures else
+                        'Chọn video rồi bấm Đưa xuống timeline, hoặc bấm đúp.')
+        if failures:
+            messagebox.showerror('Không nhập được video', '\n'.join(failures), parent=self)
+
+    def _append_clicked_media(self, event):
+        if item := self.media_list.identify_row(event.y):
+            self.media_list.selection_set(item)
+            self.append()
+        return 'break'
+
+    def append(self):
+        if not (selection := self.media_list.selection()) or not self._resolve_pending():
+            return
+        start = self.project.duration_ms
+        self.selected_fx = None
+        self.selected = self.project.append(selection[0])
+        self.position_ms = start
+        self._refresh()
+        self._reveal_cursor()
+
+    def split(self):
+        if self._resolve_trim() and (selected := self._selected()):
+            start, clip = selected
+            source_ms = clip.in_ms + self.position_ms - start
+            if clip.in_ms < source_ms < clip.out_ms:
+                self.selected = self.project.split(clip.id, source_ms)
+                self._refresh()
+
+    def trim(self):
+        if selected := self._selected():
+            start, clip = selected
+            try:
+                first, last = (round(float(v.get().strip().replace(',', '.')) * 1000)
+                               for v in (self.in_time, self.out_time))
+            except (ValueError, OverflowError):
+                messagebox.showerror('Cắt clip', 'Nhập số giây hợp lệ, ví dụ 1,250.', parent=self)
+                return False
+            try:
+                self.project.trim(clip.id, first, last)
+            except ValueError as exc:
+                messagebox.showerror('Cắt clip', str(exc), parent=self)
+                return False
+            self.position_ms = max(start, min(start + last - first - 1, self.position_ms))
+            self._refresh()
+            return True
+        return False
+
+    def move(self, offset):
+        ids = [clip.id for clip in self.project.clips]
+        if self.selected in ids and self._resolve_trim():
+            self._move_to(self.selected, ids.index(self.selected) + offset)
+
+    def _move_to(self, identifier, index):
+        if 0 <= index < len(self.project.clips):
+            self.project.move(identifier, index)
+            self.selected = identifier
+            self.position_ms = self._selected()[0]
+            self._refresh()
+            self._reveal_cursor()
+
+    def undo(self):
+        self._cancel_timeline_drag()
+        self._cancel_strength_drag()
+        if self._resolve_pending() and self.project.undo():
+            self._refresh()
+
+    def save(self):
+        if self._trim_pending() and not self.trim():
+            return False
+        if self._fx_pending() and not self._commit_fx_times():
+            return False
+        try:
+            self.project.save()
+        except (OSError, ValueError, RuntimeError) as exc:
+            messagebox.showerror('Lưu timeline', str(exc), parent=self)
+            return False
+        self.saved_state = self._snapshot()
+        self._has_saved = True
+        self._controls()
+        self.notice.set('Đã lưu timeline · Giữ các tệp nguồn ở vị trí hiện tại')
+        return True
+
+    def choose_export(self):
+        if self._export_stop is not None:
+            self._export_stop.set()
+            self.notice.set('Đang dừng xuất MP4…')
+            return
+        if not self.project.clips or not self._resolve_pending():
+            return
+        self._pause()
+        path = filedialog.asksaveasfilename(parent=self, title='Xuất timeline thành MP4',
+                                           defaultextension='.mp4', initialfile='BaoNghia-EditVideo.mp4',
+                                           filetypes=[('Video MP4', '*.mp4')], confirmoverwrite=False)
+        if not path:
+            return
+        self.start_export(Path(path))
+
+    def start_export(self, path):
+        from video_edit_export import export_timeline
+
+        if self._export_stop is not None or not self.project.clips:
+            return
+        media, clips, effects = self._snapshot()
+        events = self._export_events
+        self._export_stop = threading.Event()
+        job = engine.Job(log=lambda _: None, progress=lambda p, text: events.put(('progress', (p, text))),
+                         stop=self._export_stop)
+
+        def render():
+            try:
+                events.put(('done', export_timeline(media, clips, path, job, effects=effects)))
+            except engine.Cancelled:
+                events.put(('cancelled', None))
+            except Exception as exc:
+                events.put(('error', str(exc)))
+
+        self.export_button.configure(text='Dừng xuất')
+        self.notice.set('Đang xuất phiên bản hiện tại của timeline…')
+        threading.Thread(target=render, daemon=True).start()
+
+    def _poll_export(self):
+        while True:
+            try:
+                kind, value = self._export_events.get_nowait()
+            except queue.Empty:
+                return
+            if kind == 'progress':
+                percent, text = value
+                if not self._export_stop.is_set():
+                    self.notice.set(f'{percent:.0f}% · {text}')
+                continue
+            self._export_stop = None
+            self.export_button.configure(text='Xuất MP4')
+            self._controls()
+            if kind == 'done':
+                self.notice.set(f'Đã xuất MP4: {value.name}')
+            elif kind == 'cancelled':
+                self.notice.set('Đã dừng xuất MP4')
+            else:
+                self.notice.set('Không xuất được MP4')
+                messagebox.showerror('Xuất timeline', value, parent=self)
+
+    def _save_key(self, _event):
+        if self._pending() or self._snapshot() != self.saved_state:
+            self.save()
+        return 'break'
+
+    def _undo_key(self, event):
+        if event.widget not in (self.in_entry, self.out_entry, self.effect_entry):
+            self.undo()
+            return 'break'
+
+    def close(self):
+        if self._export_stop is not None:
+            self.notice.set('Hãy đợi xuất xong hoặc bấm Dừng xuất trước khi đóng.')
+            return False
+        self._pause()
+        if self._pending() or self._snapshot() != self.saved_state:
+            answer = messagebox.askyesnocancel('Đóng bàn dựng', 'Lưu thay đổi timeline trước khi đóng?', parent=self)
+            if answer is None or (answer and not self.save()):
+                return False
+        self.destroy()
+        return True
+
+    def destroy(self):
+        for timer in (self._poll_id, self._resize_id):
+            if timer is not None:
+                self.after_cancel(timer)
+        self._import_stop.set()
+        if self._export_stop is not None:
+            self._export_stop.set()
+        self.audio.stop()
+        self._requests.put(None)
+        # Let normal in-flight reads release their file handles, without hanging
+        # the UI indefinitely on a slow or unavailable volume.
+        self._decoder.join(timeout=.25)
+        super().destroy()
+
+    def _change_zoom(self, ratio):
+        self._zoom = min(32., max(1., self._zoom * ratio))
+        self._draw_timeline()
+        self._reveal_cursor()
+
+    def _draw_timeline(self):
+        canvas = self.timeline
+        canvas.delete('all')
+        video_end = self.project.duration_ms
+        total = max(video_end, max((block.end_ms for block in self.project.effects), default=0))
+        viewport = max(1, canvas.winfo_width())
+        width = viewport * self._zoom
+        self._px_per_ms = max(1, width - 24) / max(total, 1000)
+        canvas.configure(scrollregion=(0, 0, width, TRACK_END))
+        canvas.create_rectangle(0, 32, width, 92, fill=TRACK, width=0)
+        canvas.create_rectangle(0, 94, width, TRACK_END, fill='#282147', width=0)
+        if total > video_end:
+            canvas.create_rectangle(self._x(video_end), 33, width, TRACK_END, fill='#201d32', width=0)
+        if total:
+            step = next((v for v in (100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000)
+                         if v * self._px_per_ms >= 82), max(300000, round(100 / self._px_per_ms / 60000) * 60000))
+            for ms in range(0, total + 1, step):
+                x = self._x(ms)
+                canvas.create_text(x + 3, 12, text=_clock(ms)[:-1], fill=MUTED, anchor='w', font=('TkDefaultFont', 8))
+                canvas.create_line(x, 23, x, 30, fill=LINE)
+            media = self.project.media
+            for index, (start, clip) in enumerate(self._placements(), 1):
+                left, right = self._x(start), self._x(start + clip.out_ms - clip.in_ms)
+                on = clip.id == self.selected
+                effect_label, swatch = EFFECTS[clip.effect]
+                canvas.create_rectangle(left, CLIP_TOP, max(right - 1, left + 1), CLIP_BOTTOM,
+                                        fill='#344c7e' if on else '#263657', outline=ACCENT if on else LINE)
+                canvas.create_line(left + 1, 41, max(right - 2, left + 1), 41,
+                                   fill=swatch if clip.effect != 'none' else ACCENT if on else '#6987c6', width=3)
+                if right - left >= 3 * TRIM_GRIP:
+                    for x in (left + 3, right - 4):
+                        canvas.create_line(x, 56, x, 72, fill=ACCENT if on else MUTED, width=2)
+                if right - left > 35:
+                    title = f'{index:02d}   {media[clip.media_id].path.stem}'
+                    chars = max(1, int((right - left - 16) / 8))
+                    canvas.create_text(left + 8, 61, text=title if len(title) <= chars else title[:chars - 1] + '…',
+                                       fill=TEXT, anchor='w', font=('TkDefaultFont', 9, 'bold'))
+                if right - left > 72:
+                    detail = f'{(clip.out_ms - clip.in_ms) / 1000:.2f} s'
+                    if clip.effect != 'none' and right - left > 148:
+                        detail += f'  ·  {effect_label}'
+                    canvas.create_text(left + 8, 78, text=detail,
+                                       fill='#d0dafa', anchor='w', font=('TkDefaultFont', 8))
+        else:
+            canvas.create_text(18, 62, text='Chọn video trong kho để đưa xuống timeline.', fill=MUTED, anchor='w')
+        for block in self.project.effects:
+            drag = self._block_drag
+            draft = drag and drag.block.id == block.id
+            first, last = (drag.start_ms, drag.end_ms) if draft else (block.start_ms, block.end_ms)
+            left, right = self._x(first), self._x(last)
+            on = block.id == self.selected_fx
+            name, swatch = EFFECTS[block.effect]
+            canvas.create_rectangle(left, FX_TOP, max(left + 1, right - 1), FX_BOTTOM,
+                                    fill='#593c82' if on else '#3e305f',
+                                    outline=ACCENT if on else swatch, dash=(4, 2) if draft else ())
+            if right - left >= 3 * TRIM_GRIP:
+                for x in (left + 3, right - 4):
+                    canvas.create_line(x, FX_TOP + 7, x, FX_BOTTOM - 7, fill=MUTED, width=2)
+            chars = int((right - left - 19) / 8)
+            if chars >= 2:
+                title = f'{name} · {block.strength}%'
+                canvas.create_text(left + 9, (FX_TOP + FX_BOTTOM) // 2, anchor='w', fill=TEXT,
+                                   text=title if len(title) <= chars else title[:chars - 1] + '…',
+                                   font=('TkDefaultFont', 9, 'bold'))
+        self._draw_cursor()
+        self._draw_trim_guide()
+
+    def _x(self, ms):
+        return 12 + self._px_per_ms * ms
+
+    def _draw_cursor(self):
+        canvas = self.timeline
+        canvas.delete('playhead')
+        x = self._x(self.position_ms)
+        canvas.create_line(x, 22, x, TRACK_END, fill=ACCENT, width=2, tags='playhead')
+        canvas.create_polygon(x - 5, 22, x + 5, 22, x, 30, fill=ACCENT, tags='playhead')
+
+    def _reveal_cursor(self):
+        width = self.timeline.winfo_width()
+        x = self._x(self.position_ms)
+        left = self.timeline.canvasx(0)
+        if not left + 8 <= x <= left + width - 8:
+            self.timeline.xview_moveto(max(0, x - width / 2) / max(1, width * self._zoom))
+
+    def _time_at(self, event):
+        return round((self.timeline.canvasx(event.x) - 12) / self._px_per_ms)
+
+    def _clip_at(self, ms):
+        for start, clip in self._placements():
+            if start <= ms < start + clip.out_ms - clip.in_ms:
+                return start, clip
+        return None
+
+    def _trim_edge(self, event, match):
+        start, clip = match
+        left, right = self._x(start), self._x(start + clip.out_ms - clip.in_ms)
+        if right - left < 3 * TRIM_GRIP:
+            return None
+        x = self.timeline.canvasx(event.x)
+        if left <= x < left + TRIM_GRIP:
+            return True
+        if right - TRIM_GRIP <= x <= right:
+            return False
+        return None
+
+    def _clip_under_pointer(self, event):
+        if CLIP_TOP <= event.y <= CLIP_BOTTOM:
+            x = self.timeline.canvasx(event.x)
+            return next(((start, clip) for start, clip in self._placements()
+                         if self._x(start) <= x < self._x(start + clip.out_ms - clip.in_ms)), None)
+        return None
+
+    def _fx_under_pointer(self, event):
+        if FX_TOP <= event.y <= FX_BOTTOM:
+            x = self.timeline.canvasx(event.x)
+            padded = None
+            for block in self.project.effects:
+                left, right = self._x(block.start_ms), self._x(block.end_ms)
+                if left > x:
+                    break
+                if x < right:
+                    return block
+                if x < left + 1:
+                    padded = block
+            return padded
+        return None
+
+    def _fx_edge(self, block, x):
+        left, right = self._x(block.start_ms), self._x(block.end_ms)
+        if right - left >= 3 * TRIM_GRIP:
+            if x < left + TRIM_GRIP:
+                return 'start'
+            if x >= right - TRIM_GRIP:
+                return 'end'
+        return 'body'
+
+    def _timeline_pointer(self, event):
+        match = self._clip_under_pointer(event)
+        block = self._fx_under_pointer(event)
+        on_edge = ((match is not None and self._trim_edge(event, match) is not None) or
+                   (block is not None and self._fx_edge(block, self.timeline.canvasx(event.x)) != 'body'))
+        self.timeline.configure(cursor='sb_h_double_arrow' if on_edge else '')
+
+    def _draw_trim_guide(self):
+        canvas = self.timeline
+        canvas.delete('trim-guide')
+        if drag := self._trim_drag:
+            x = self._x(drag.start + drag.source_edge - drag.clip.in_ms)
+            canvas.create_line(x, 25, x, CLIP_BOTTOM + 5, width=2, dash=(4, 3), fill=ACCENT, tags='trim-guide')
+
+    def _trim_drag_to(self, event):
+        drag = self._trim_drag
+        clip = drag.clip
+        delta = round((self.timeline.canvasx(event.x) - drag.anchor_x) / drag.px_per_ms)
+        if drag.leading:
+            return max(0, min(clip.out_ms - 1, clip.in_ms + delta))
+        return max(clip.in_ms + 1, min(self.project.media[clip.media_id].duration_ms, clip.out_ms + delta))
+
+    def _cancel_trim_drag(self, _event=None):
+        if self._trim_drag is not None:
+            self._trim_drag = None
+            self._ignore_drag = True
+            self._draw_trim_guide()
+            self._request_preview()
+            self.notice.set('Đã hủy kéo mép clip')
+            return 'break'
+
+    def _cancel_timeline_drag(self, event=None):
+        if self._block_drag is None:
+            return self._cancel_trim_drag(event)
+        self._block_drag = None
+        self._ignore_drag = True
+        self._draw_timeline()
+        self._request_preview()
+        self.notice.set('Đã hủy kéo khối FX')
+        return 'break'
+
+    def _drag_fx_to(self, event):
+        drag = self._block_drag
+        block = drag.block
+        delta = round((self.timeline.canvasx(event.x) - drag.anchor_x) / drag.px_per_ms)
+        first, last = block.start_ms, block.end_ms
+        lower, upper = 0, max(last, self.project.duration_ms)
+        for other in self.project.effects:
+            if other.end_ms <= first:
+                lower = other.end_ms
+            elif other.start_ms >= last:
+                upper = min(upper, other.start_ms)
+                break
+        if drag.edge == 'start':
+            first = min(last - 1, max(lower, first + delta))
+        elif drag.edge == 'end':
+            last = max(first + 1, min(upper, last + delta))
+        else:
+            delta = max(lower - first, min(upper - last, delta))
+            first, last = first + delta, last + delta
+        return first, last
+
+    def _press(self, event):
+        self._drag = None
+        self._cancel_timeline_drag()
+        self._ignore_drag = False
+        ms = self._time_at(event)
+        if block := self._fx_under_pointer(event):
+            if self._pending():
+                self._ignore_drag = True
+                self._resolve_pending()
+                return
+            self._cancel_strength_drag()
+            self.selected, self.selected_fx = None, block.id
+            self.inspector_tabs.select(2)
+            self._inspector()
+            self.seek(ms)
+            self.timeline.focus_set()
+            x = self.timeline.canvasx(event.x)
+            self._block_drag = _BlockDrag(block, self._fx_edge(block, x), x, self._px_per_ms,
+                                          block.start_ms, block.end_ms)
+            self._draw_timeline()
+            return
+        if match := self._clip_under_pointer(event):
+            edge = self._trim_edge(event, match)
+            if self._pending() and (edge is not None or match[1].id != self.selected):
+                self._ignore_drag = True
+                self._resolve_pending()
+                return
+            start, clip = match
+            if clip.id != self.selected:
+                self._cancel_strength_drag()
+                if self.selected_fx:
+                    self.selected_fx = None
+                    self.inspector_tabs.select(0)
+                self.selected = clip.id
+                self._inspector()
+                self._draw_timeline()
+            edge = self._trim_edge(event, match)
+            if edge is not None:
+                self._pause()
+                self.timeline.focus_set()
+                self._trim_drag = _TrimDrag(clip, start, edge, self.timeline.canvasx(event.x), self._px_per_ms,
+                                            clip.in_ms if edge else clip.out_ms)
+                return
+            self._drag = (clip.id, event.x)
+        self.seek(ms)
+
+    def _motion(self, event):
+        if self._ignore_drag:
+            return
+        if block_drag := self._block_drag:
+            block_drag.start_ms, block_drag.end_ms = self._drag_fx_to(event)
+            self._draw_timeline()
+            self._request_preview()
+            self.notice.set(f'FX: {_clock(block_drag.start_ms)} → {_clock(block_drag.end_ms)} · Esc để hủy')
+            return
+        if drag := self._trim_drag:
+            drag.source_edge = self._trim_drag_to(event)
+            self._draw_trim_guide()
+            self.notice.set(f'Mốc cắt nguồn: {_clock(drag.source_edge)} · Thả để áp dụng, Esc để hủy')
+            self._request_preview()
+        elif self._drag is None:
+            self.seek(self._time_at(event))
+        elif abs(event.x - self._drag[1]) >= 9:
+            self.notice.set('Thả trên clip đích để đổi vị trí; vạch thời gian chỉ vị trí thả.')
+            self.seek(self._time_at(event))
+
+    def _release(self, event):
+        if self._ignore_drag:
+            self._ignore_drag = False
+            return
+        if block_drag := self._block_drag:
+            if not (FX_TOP <= event.y <= FX_BOTTOM and 0 <= event.x < self.timeline.winfo_width()):
+                self._cancel_timeline_drag()
+                self._ignore_drag = False
+                return
+            first, last = self._drag_fx_to(event)
+            self._block_drag = None
+            block = block_drag.block
+            try:
+                self.project.update_effect(block.id, first, last, block.effect, block.strength)
+            except ValueError as exc:
+                self.notice.set(str(exc))
+                self._draw_timeline()
+                self._request_preview()
+            else:
+                self._refresh()
+                self._show_fx_at(first, last)
+                if (first, last) != (block.start_ms, block.end_ms):
+                    self.notice.set('Đã đổi mốc FX · Có thể hoàn tác')
+            return
+        if drag := self._trim_drag:
+            if not (CLIP_TOP <= event.y <= CLIP_BOTTOM and 0 <= event.x < self.timeline.winfo_width()):
+                self._cancel_trim_drag()
+                self._ignore_drag = False
+                return
+            boundary = self._trim_drag_to(event)
+            self._trim_drag = None
+            clip = drag.clip
+            first, last = (boundary, clip.out_ms) if drag.leading else (clip.in_ms, boundary)
+            if (first, last) != (clip.in_ms, clip.out_ms):
+                self.project.trim(clip.id, first, last)
+                self.position_ms = drag.start if drag.leading else drag.start + last - first - 1
+                self._refresh()
+                self._reveal_cursor()
+                self.notice.set('Đã cắt clip và dồn các clip sau · Có thể hoàn tác')
+            else:
+                self._draw_trim_guide()
+                self.seek(self._time_at(event))
+                self.notice.set('Mốc cắt không đổi')
+            return
+        dragging, self._drag = self._drag, None
+        if dragging and CLIP_TOP <= event.y <= CLIP_BOTTOM and abs(event.x - dragging[1]) >= 9 and self._resolve_trim():
+            if (hit := self._clip_at(self._time_at(event))) and hit[1].id != dragging[0]:
+                index = self.project.clips.index(hit[1])
+                self._move_to(dragging[0], index)
+                self.notice.set('Đã đổi thứ tự clip · Có thể hoàn tác')
+
+    def seek(self, position_ms):
+        self._pause()
+        self._set_position(position_ms)
+
+    def _set_position(self, position_ms):
+        total = self.project.duration_ms
+        self.position_ms = max(0, min(total, position_ms))
+        self.clock.set(f'{_clock(self.position_ms)}  /  {_clock(total)}')
+        self._draw_cursor()
+        self._controls()
+        self._request_preview()
+
+    def toggle_play(self):
+        if self.playing:
+            self._pause()
+        elif self.project.clips:
+            self._cancel_timeline_drag()
+            if self.position_ms == self.project.duration_ms:
+                self._set_position(0)
+            self._origin = time.monotonic(), self.position_ms
+            self.playing = True
+            self.play_button.configure(text='Tạm dừng')
+            self._sync_audio(self.position_ms)
+
+    def _pause(self):
+        if self.playing:
+            self.playing = False
+            self.audio.stop()
+            self._audio_clip = None
+            self.play_button.configure(text='Phát')
+
+    def _toggle_audio(self):
+        self._audio_muted = not self._audio_muted
+        self.audio_button.configure(text='Bật tiếng' if self._audio_muted else 'Tắt tiếng')
+        self._audio_clip = None
+        if self._audio_muted:
+            self.audio.stop()
+        elif self.playing:
+            wall, origin = self._origin
+            self._sync_audio(origin + round((time.monotonic() - wall) * 1000))
+
+    def _sync_audio(self, position):
+        if self._audio_muted or not (match := self._clip_at(position)):
+            return
+        start, clip = match
+        if self._audio_clip == clip.id:
+            return
+        self._audio_clip = clip.id
+        media = self.project.media[clip.media_id]
+        if media.has_audio is False:
+            self.audio.stop()
+            return
+        offset = clip.in_ms + position - start
+        try:
+            self.audio.play(media.path, offset, clip.out_ms - offset)
+        except (OSError, ValueError) as exc:
+            self.notice.set(f'Không phát được tiếng: {exc}')
+
+    def _resized(self, _event):
+        if self._resize_id is not None:
+            self.after_cancel(self._resize_id)
+        self._resize_id = self.after(90, self._request_preview_after_resize)
+
+    def _request_preview_after_resize(self):
+        self._resize_id = None
+        self._request_preview()
+
+    def _request_preview(self):
+        self._token += 1
+        self._request = None
+        if drag := self._trim_drag:
+            clip = drag.clip
+            ms = drag.start + (0 if drag.leading else drag.source_edge - clip.in_ms - 1)
+            source_ms = drag.source_edge if drag.leading else drag.source_edge - 1
+        else:
+            last_frame = self.project.duration_ms - 1
+            ms = min(self.position_ms, last_frame)
+            if (block_drag := self._block_drag) and block_drag.start_ms <= last_frame:
+                ms = max(block_drag.start_ms, min(ms, block_drag.end_ms - 1))
+            if not (match := self._clip_at(ms)):
+                self.preview_image = None
+                self.preview.configure(image='', text='Chưa có clip trên timeline')
+                return
+            start, clip = match
+            source_ms = clip.in_ms + ms - start
+        path = self.project.media[clip.media_id].path
+        width = max(120, min(960, self.preview.winfo_width() - 4))
+        height = max(68, min(650, self.preview.winfo_height() - 4))
+        strength = self._effect_level.get() if self._effect_drag == clip.id else clip.effect_strength
+        blocks = self.project.effects
+        if self._block_drag:
+            drag = self._block_drag
+            blocks = tuple(replace(block, start_ms=drag.start_ms, end_ms=drag.end_ms)
+                           if block.id == drag.block.id else block for block in blocks)
+        active = next((block for block in blocks if block.start_ms <= ms < block.end_ms), None)
+        timed = None if active is None else (active.effect, self._effect_level.get()
+                                              if self._effect_drag == active.id else active.strength)
+        self._request = (self._token, path, source_ms, width, height, clip.effect, strength, timed)
+        self._send_preview()
+
+    def _send_preview(self):
+        if not self._preview_busy and self._request is not None:
+            self._preview_busy = True
+            self._preview_trim = self._trim_drag or self._block_drag
+            self._requests.put(self._request)
+            self._request = None
+
+    def _poll_preview(self):
+        try:
+            token, result = self._results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self._preview_busy = False
+            # Let an intermediate frame through during the same drag; otherwise
+            # rapid motion can invalidate every frame before it reaches Tk.
+            drag = self._preview_trim
+            self._preview_trim = None
+            if token == self._token or (drag is not None and (drag is self._trim_drag or drag is self._block_drag) and not isinstance(result, str)):
+                if isinstance(result, str):
+                    self.preview_image = None
+                    self.preview.configure(image='', text='Không xem được khung hình.\n' + result)
+                    self._pause()
+                else:
+                    self.preview_image = tk.PhotoImage(master=self, data=result, format='PPM')
+                    self.preview.configure(image=self.preview_image, text='')
+        if self.playing:
+            if error := self.audio.poll_error():
+                self.notice.set(f'Không phát được tiếng: {error}')
+            wall, origin = self._origin
+            target = origin + round((time.monotonic() - wall) * 1000)
+            if target >= self.project.duration_ms:
+                self._pause()
+                self._set_position(self.project.duration_ms)
+                self._reveal_cursor()
+            else:
+                self._sync_audio(target)
+                if not self._preview_busy and self._request is None and target - self.position_ms >= 33:
+                    self._set_position(target)
+                    self._reveal_cursor()
+        self._send_preview()
+        self._poll_id = self.after(20, self._poll_preview)
+        self._poll_import()
+        if self.winfo_exists():
+            self._poll_export()

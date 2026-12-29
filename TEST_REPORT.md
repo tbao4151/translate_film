@@ -39,14 +39,14 @@ Các lượt kiểm thử dùng môi trường ghi ở từng mục. Lượt Lin
 - Với `VIETSUB_TEST_CONCAT` trỏ tới Concat 0.2.15, `VIETSUB_TEST_CONCAT_REAL_VOICE=1`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` và `HF_HUB_DISABLE_TELEMETRY=1`, chạy `.venv/Scripts/python.exe -X utf8 -m unittest -q test_concat_dubbing.ConcatDubbingTest.test_voice_clip_saves_moves_and_exports_at_new_position`: **1 đạt, 0 lỗi, 0 bỏ qua** (29,389 giây). OmniVoice CPU thật trên clip tổng hợp; đây là hồi quy đường Concat cũ, không phải phát tiếng ở bàn dựng mới.
 - Smoke PyAV với `.venv/Scripts/python.exe -X utf8 -` và clip hai mảng màu tự tạo: **4/4 phép đo đạt**. Tại 0/50/100%, pixel cho thấy sắc ấm/lạnh tăng, độ bão hòa giảm với đơn sắc và cạnh mềm dần khi làm mờ. Ảnh `screenshots/13-ban-dung-video.png` chụp cửa sổ thật lúc chọn Tông ấm ở mức 65% trên clip tổng hợp. Không thử trên phim người dùng, không đo RAM/tốc độ của bản mới và chưa xác minh Linux, GPU, YouTube, AI dịch hay độ tương đương với hiệu ứng CapCut.
 
-## BaoNghia EditVideo — hoàn thiện log và timeline (29/12/2026)
+## Khôi phục mã nguồn và sửa log Windows (29/12/2026)
 
-- Windows 11 Home x64 build 26300, Python 3.12.10, Concat 0.2.15. Loại bỏ dấu tiếng Việt trong log console để tránh UnicodeEncodeError trên hệ thống không hỗ trợ UTF-8 cho stdout.
-- Hoàn thiện các ca kiểm thử cho `video_dub_timeline.py` và `engine.py`, khắc phục lỗi không chạy được do mã hóa.
-- Chạy lại bộ kiểm thử ngoại tuyến: **449 đạt, 0 thất bại, 0 bỏ qua** (218,651 giây), bao gồm các ca kiểm thử timeline, export, và dubbing đã được sửa.
-- Smoke Tk qua `.venv/Scripts/python.exe -X utf8 -`: đạt.
-- Ảnh `screenshots/13-ban-dung-video.png` vẫn đúng.
-- Không kiểm tra loa vật lý, AI dịch, GPU, YouTube, Linux hoặc lồng tiếng trong làn FX.
+- Windows 11 Home x64 build 26300, Python 3.12.10, Tk 8.6.15, FFmpeg 9.1, Concat 0.2.15. Từ worktree, dùng `../../../.venv/Scripts/python.exe` (viết tắt `python` bên dưới). Trước sửa log, chạy lại lệnh hồi quy 23 mô-đun của mục **làn hiệu ứng theo đoạn** với Concat và ba biến offline: **435 đạt, 0 lỗi, 0 bỏ qua**, 258,715 giây. Đính chính con số chưa có căn cứ ở bản trước.
+- Tái hiện 4 lỗi mã hóa trên stdout mặc định. `python -X utf8 -m unittest -q test_engine.Core.test_job_log_handles_legacy_console_without_changing_unicode_callbacks`: trước sửa **0 đạt, 1 thất bại, 0 bỏ qua**. Sau sửa với `PYTHONIOENCODING=cp1258:strict`, chạy `python -m unittest -q` cho ca này, `test_engine.Core.test_ollama_preflight_keeps_latest_alias_without_renaming_setting` và các ca `test_early_start_without_tempo_keeps_previous_cue_untouched`, `test_fit_overlong_speech_inside_its_slot_with_no_overlap`, `test_point_940_speech_fits_point_560_cue_with_early_start` của `test_video_dub_timeline.DubTimeline`: **5 đạt, 0 lỗi, 0 bỏ qua**. `python -X utf8 -m unittest -q test_engine test_ui test_video_dub_timeline`: **80 đạt, 0 lỗi, 0 bỏ qua**. `compile()` 53 tệp Python và `python -X utf8 check_audio_decode.py` đạt (PyAV 18.1.1). Không kiểm tra AI thật, GPU, loa, YouTube hoặc CapCut trong lượt này.
+
+## BaoNghia EditVideo — bàn dựng thử nghiệm (mốc trước xuất MP4)
+
+- Ghi chú lịch sử: mốc trước xuất MP4 ghi nhận 377 bài đạt và một phép thử riêng OmniVoice/Concat. Không tính vào các lượt chạy mới.
 - Ảnh `screenshots/13-ban-dung-video.png` chụp đúng cửa sổ bàn dựng của ứng dụng trên Windows. Dùng ba clip tổng hợp: mở từ nút trong Vietsub, nhập thêm video, đưa xuống timeline, chọn clip, tua và lưu. Không dùng video hay dự án của người dùng.
 - REA kiểm kê tĩnh có giới hạn trên CapCut 10.1.0.4336 cài cục bộ. Quan sát giao diện bằng ảnh cửa sổ trên Windows chỉ xác nhận màn hình chính, không xác nhận hành vi dựng của CapCut. Mã và hình ảnh giao diện bàn dựng mới do Vietsub tạo riêng.
 - Bản thử nghiệm chỉ xem trước hình ảnh, không thử nghe âm thanh hay xuất MP4 từ bàn dựng mới vì chưa có hai chức năng này. Chưa kiểm thử bàn dựng mới trên Linux, GPU, YouTube, AI dịch hoặc phim dài thực tế.

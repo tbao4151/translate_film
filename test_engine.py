@@ -1,10 +1,62 @@
 """Unit tests and offline integration: real FFmpeg; injected test doubles for AI."""
-import dataclasses, json, os, shutil, tempfile, threading, unittest, wave
+import dataclasses, io, json, os, shutil, subprocess, tempfile, threading, unittest, wave
 from pathlib import Path
 from unittest.mock import patch
 import engine
 
+class OllamaTags(io.BytesIO):
+    """HTTP response double for Ollama's local tags endpoint."""
+    status = code = 200
+    reason = 'OK'
+    msg = None
+
+    def info(self):
+        return {}
+
+    def __init__(self, *names):
+        models = [dict(name=name, model=name, modified_at='2026-12-27T08:00:00Z', size=123,
+                       digest='a'*64, details={'parent_model':'','format':'gguf','family':'qwen2',
+                       'families':['qwen2'],'parameter_size':'3.0B','quantization_level':'Q4_K_M'})
+                  for name in names]
+        super().__init__(json.dumps({'models':models}).encode())
+
+
 class Core(unittest.TestCase):
+    def test_job_log_handles_legacy_console_without_changing_unicode_callbacks(self):
+        text = 'Ổ lưu còn 2 GiB trống. Lồng tiếng: câu 1 ×1.2 你好'
+        data = io.BytesIO()
+        messages = []
+        with io.TextIOWrapper(data, encoding='cp1258', write_through=True) as console, patch('sys.stdout', console):
+            engine.Job(log=messages.append).log(text)
+            try:
+                engine.Job().log(text)
+            except UnicodeEncodeError:
+                self.fail('The default console must not abort a job for unencodable characters')
+            self.assertIn(b'2 GiB', data.getvalue())
+            self.assertEqual(console.errors, 'strict')
+        self.assertEqual(messages, [text])
+
+
+    def test_ollama_preflight_reports_installed_local_alternatives_without_substituting(self):
+        with tempfile.TemporaryDirectory() as d, patch('http.client.HTTPConnection') as connect:
+            connection=connect.return_value
+            connection.getresponse.return_value=OllamaTags('qwen2.5:3b','remote:cloud','qwen2.5:3b')
+            s=engine.Settings(d,translator='ollama',ollama_model='qwen2.5:7b')
+            with self.assertRaises(RuntimeError) as error:
+                engine.preflight('test.mp4',s,engine.Job(),translation_only=True)
+            self.assertEqual(getattr(error.exception,'available',None),('qwen2.5:3b',))
+            self.assertIn('ollama pull qwen2.5:7b',str(error.exception))
+            self.assertEqual(s.ollama_model,'qwen2.5:7b')
+            connect.assert_called_once_with('127.0.0.1',11434,timeout=6)
+            connection.request.assert_called_once_with('GET','/api/tags')
+
+    def test_ollama_preflight_keeps_latest_alias_without_renaming_setting(self):
+        with tempfile.TemporaryDirectory() as d, patch('http.client.HTTPConnection') as connect:
+            connect.return_value.getresponse.return_value=OllamaTags('qwen2.5:latest')
+            s=engine.Settings(d,translator='ollama',ollama_model='qwen2.5')
+            engine.preflight('test.mp4',s,engine.Job(),translation_only=True)
+            self.assertEqual(s.ollama_model,'qwen2.5')
+
     def test_timestamp_long(self):
         self.assertEqual(engine.timestamp(3661.234),'01:01:01,234')
         self.assertAlmostEqual(engine.parse_time('01:01:01,234'),3661.234)
@@ -24,6 +76,53 @@ class Core(unittest.TestCase):
     def test_youtube_requires_permission(self):
         with tempfile.TemporaryDirectory() as d,self.assertRaises(ValueError):
             engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',Path(d),engine.Settings(d),engine.Job())
+    def test_youtube_retries_transient_download_and_reuses_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); settings=engine.Settings(d,allow_youtube=True,youtube_quality=720)
+            dest=root/'downloads'/'XeRUKsAiDS4'/'720'/'source.mkv'
+            part=dest.with_suffix('.mkv.part'); calls=[]; logs=[]; job=engine.Job(logs.append)
+            def run(cmd):
+                calls.append(cmd)
+                if len(calls)==1:
+                    part.write_bytes(b'in-progress')
+                    raise RuntimeError('python lỗi (1):\nERROR: unable to download video data: [Errno 110] Connection timed out')
+                self.assertEqual(part.read_bytes(),b'in-progress')
+                dest.write_bytes(b'downloaded')
+            with patch.object(job,'run',side_effect=run),patch('engine.probe',return_value=(2,True)):
+                self.assertEqual(engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',root,settings,job),dest)
+                self.assertEqual(engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',root,settings,job),dest)
+            self.assertEqual(len(calls),2)
+            self.assertEqual(calls[0],calls[1]); self.assertIn('--continue',calls[1])
+            self.assertTrue(any('thử lại' in line.lower() for line in logs))
+    def test_youtube_gives_up_after_second_transient_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            job=engine.Job(lambda _:None)
+            with patch.object(job,'run',side_effect=RuntimeError('ERROR: HTTP Error 503: Service Unavailable')) as run:
+                with self.assertRaisesRegex(RuntimeError,'sau khi thử lại') as error:
+                    engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',Path(d),engine.Settings(d,allow_youtube=True),job)
+            self.assertEqual(run.call_count,2)
+            self.assertTrue(error.exception.offer_local)
+    def test_youtube_stops_on_access_restriction_without_retry(self):
+        for reason, message in [('Sign in to confirm your age','đăng nhập'),('Private video','riêng tư'),
+                                ('HTTP Error 403: Forbidden','truy cập'),('HTTP Error 429: Too Many Requests','giới hạn')]:
+            with self.subTest(reason=reason),tempfile.TemporaryDirectory() as d:
+                job=engine.Job(lambda _:None)
+                failure=RuntimeError('WARNING: Connection timed out\nERROR: [youtube] '+reason)
+                with patch.object(job,'run',side_effect=failure) as run:
+                    with self.assertRaisesRegex(RuntimeError,message) as error:
+                        engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',Path(d),engine.Settings(d,allow_youtube=True),job)
+                self.assertEqual(run.call_count,1)
+                self.assertFalse(error.exception.offer_local)
+    def test_youtube_cancel_does_not_retry_or_offer_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            job=engine.Job(lambda _:None)
+            def fail_and_stop(_):
+                job.stop.set()
+                raise RuntimeError('ERROR: Connection timed out')
+            with patch.object(job,'run',side_effect=fail_and_stop) as run:
+                with self.assertRaises(engine.Cancelled):
+                    engine.fetch_youtube('https://youtu.be/XeRUKsAiDS4',Path(d),engine.Settings(d,allow_youtube=True),job)
+            self.assertEqual(run.call_count,1)
     def test_srt_unicode_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td)/'x.srt'; a=[engine.Cue(0,1.234,'Lục tổng, chào cô!'),engine.Cue(3661,3662,'Ôn Đường.')]; engine.write_srt(p,a); self.assertEqual(engine.read_srt(p),a)
@@ -160,6 +259,29 @@ class Integration(unittest.TestCase):
     def test_long_video_61_minutes_soft_remux(self):
         video=self.make_video('long.mp4',duration=3662,size='96x54',fps=1,audio=False); source=self.source_srt([engine.Cue(0.2,1,'你好'),engine.Cue(3599,3600,'再见'),engine.Cue(3660,3661,'陆总')]); s=engine.Settings(str(self.out),source_srt=str(source),mode='soft'); root=engine.process_video(video,s,self.job,translator_factory=FakeTranslator); m=self.meta(root); out=Path(m['rendered']); self.assertGreater(engine.probe(out)[0],3660); cues=engine.read_srt(m['vi']); self.assertEqual(cues[-1].start,3660)
         extracted=self.d/'extracted.srt'; self.job.run(['ffmpeg','-v','error','-y','-copyts','-i',out,'-map','0:s:0',extracted],quiet=True); self.assertEqual(engine.read_srt(extracted)[-1].start,3660)
+    def test_subtitle_background_follows_text_and_hides_between_cues(self):
+        video=self.make_video(audio=False)
+        src=self.source_srt([engine.Cue(.2,1,'Chào'),engine.Cue(1.5,2.5,'Xin chào, đây là một câu dài hơn.')])
+        dest=self.d/'vietsub.mp4'
+        engine.render(video,src,dest,engine.Settings(str(self.out),mode='hard',encoder='libx264'),self.job)
+        def frame(at):
+            return subprocess.check_output(['ffmpeg','-v','error','-ss',str(at),'-i',str(dest),
+                                            '-frames:v','1','-threads','1','-pix_fmt','rgb24','-f','rawvideo','-'],timeout=15)
+        blank=frame(1.2)
+        def changed_width(at):
+            data=frame(at)
+            self.assertEqual(len(data),320*180*3)
+            changed={i//3%320 for i in range(2,len(data),3) if blank[i]-data[i]>45}
+            self.assertFalse(changed & set(range(20)))
+            self.assertFalse(changed & set(range(300,320)))
+            return len(changed)
+        short,long=changed_width(.5),changed_width(2)
+        self.assertGreater(short,10)
+        self.assertGreater(long,short*2)
+        data=frame(.5)
+        center=[data[i] for i in range(2,len(data),3) if 80 < data[i] < 175 and blank[i]>220]
+        self.assertGreater(len(center),120,'A translucent rectangle should leave blue visible')
+
     def test_render_landscape_and_portrait(self):
         for size in ('320x180','180x320'):
             with self.subTest(size=size):

@@ -1,0 +1,803 @@
+"""Exercise the desktop editor with synthetic video and optional test tones."""
+from io import BytesIO
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+
+@unittest.skipUnless(all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')) and
+                     (os.name == 'nt' or os.environ.get('DISPLAY')), 'Display and FFmpeg required')
+class VideoEditUI(unittest.TestCase):
+    def setUp(self):
+        from app import App
+
+        temp = tempfile.TemporaryDirectory(prefix='vietsub_edit_ui_')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.app = App()
+        self.addCleanup(self.app.destroy)
+        self.revision = self.root / 'revision'
+        self.native = self.revision / 'concat-edit' / 'Vietsub' / 'sentinel.txt'
+        self.native.parent.mkdir(parents=True)
+        self.native.write_bytes(b'existing native project')
+        self.red = self.make_video('01 · Cảnh đỏ.mp4', 'red')
+        self.blue = self.make_video('02 · Cảnh xanh.mp4', 'blue')
+        self.app.project = (self.revision, self.red, None)
+        self.app.show('editor')
+        self.app.update()
+
+    def make_video(self, name, color, *, sound=False):
+        path = self.root / name
+        audio = ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+                 '-c:a', 'aac', '-aac_coder', 'twoloop'] if sound else []
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                        f'color={color}:s=320x180:r=10:d=2', *audio, '-c:v', 'libx264',
+                        '-pix_fmt', 'yuv420p', str(path)], check=True, timeout=15)
+        return path
+
+    def use_videos_with_sound(self):
+        self.red = self.make_video('Có tiếng · đỏ.mp4', 'red', sound=True)
+        self.blue = self.make_video('Có tiếng · xanh.mp4', 'blue', sound=True)
+        self.app.project = (self.revision, self.red, None)
+
+    def open_editor(self):
+        button = getattr(self.app, 'video_edit_button', None)
+        self.assertIsNotNone(button, 'Missing separate timeline editor button')
+        button.invoke()
+        self.app.update()
+        return self.app.video_editor
+
+    def wait_for(self, predicate, timeout=8):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.app.update()
+            if predicate():
+                return
+            time.sleep(.015)
+        self.fail('Editor did not reach the expected state')
+
+    def assert_preview(self, editor, position, channel):
+        previous = editor.preview_image
+        editor.seek(position)
+
+        def has_color():
+            image = editor.preview_image
+            if not image:
+                return False
+            pixel = image.get(image.width() // 2, image.height() // 2)
+            return pixel[channel] > 200 and sum(pixel) - pixel[channel] < 35
+
+        self.wait_for(lambda: editor.preview_image is not previous and has_color())
+
+    def test_two_clips_preview_join_edit_save_and_reopen_without_touching_sources(self):
+        original = [path.read_bytes() for path in (self.red, self.blue, self.native)]
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        self.assertTrue(self.app.concat_button.winfo_ismapped())
+        self.app.video_edit_button.invoke()
+        self.assertIs(self.app.video_editor, editor)
+        editor.import_paths((self.blue,))
+        self.wait_for(lambda: len(editor.media_list.get_children()) == 2)
+        editor.append_button.invoke()
+        self.assertEqual(editor.project.duration_ms, 4000)
+        self.assert_preview(editor, 1999, 0)
+        self.assert_preview(editor, 2000, 2)
+
+        editor.seek(2600)
+        editor.split_button.invoke()
+        self.assertEqual([c.in_ms for c in editor.project.clips], [0, 0, 600])
+        editor.out_time.set('1.800')
+        editor.trim_button.invoke()
+        editor.left_button.invoke()
+        self.assertEqual([c.in_ms for c in editor.project.clips], [0, 600, 0])
+        self.assertEqual(editor.project.duration_ms, 3800)
+        editor.undo_button.invoke()
+        self.assertEqual([c.in_ms for c in editor.project.clips], [0, 0, 600])
+        editor.save_button.invoke()
+        editor.close()
+
+        reopened = self.open_editor()
+        self.assertEqual([(c.in_ms, c.out_ms) for c in reopened.project.clips],
+                         [(0, 2000), (0, 600), (600, 1800)])
+        self.assert_preview(reopened, 2600, 2)
+        self.assertEqual([path.read_bytes() for path in (self.red, self.blue, self.native)], original)
+
+    def test_cancel_closing_does_not_discard_unsaved_timeline(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=None):
+            self.assertFalse(editor.close())
+        self.assertTrue(editor.winfo_exists())
+        self.assertFalse((self.revision / 'video-edit' / 'timeline.json').exists())
+
+    def test_opening_another_revision_does_not_edit_previous_revision(self):
+        first = self.open_editor()
+        self.wait_for(lambda: len(first.project.clips) == 1)
+        revision = self.root / 'another-revision'
+        self.app.project = (revision, self.blue, None)
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=None):
+            self.assertIs(self.open_editor(), first)
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=True):
+            second = self.open_editor()
+        self.assertIsNot(second, first)
+        self.wait_for(lambda: len(second.project.clips) == 1)
+        self.assert_preview(second, 0, 2)
+        self.assertTrue((self.revision / 'video-edit' / 'timeline.json').is_file())
+        self.assertFalse((revision / 'video-edit' / 'timeline.json').exists())
+
+    def test_saving_applies_trim_text_without_requiring_a_second_button(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.save_button.invoke()
+        editor.out_time.set('1.250')
+        editor.save_button.invoke()
+        self.assertTrue(editor.close())
+        reopened = self.open_editor()
+        self.assertEqual(reopened.project.clips[0].out_ms, 1250)
+
+    def test_rotated_video_previews_in_portrait(self):
+        rotated = self.root / 'Portrait.mp4'
+        subprocess.run(['ffmpeg', '-v', 'error', '-display_rotation', '90', '-i', str(self.red),
+                        '-c', 'copy', str(rotated)], check=True, timeout=15)
+        self.app.project = (self.revision, rotated, None)
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        self.assert_preview(editor, 100, 0)
+        self.assertGreater(editor.preview_image.height(), editor.preview_image.width())
+
+    def test_slow_import_does_not_block_timeline_window(self):
+        import threading
+        from video_edit_project import engine
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        started, release = threading.Event(), threading.Event()
+        probe = engine.probe_info
+
+        def slow_probe(path, **options):
+            started.set()
+            release.wait(.7)
+            return probe(path, **options)
+
+        with patch.object(engine, 'probe_info', side_effect=slow_probe):
+            try:
+                editor.import_paths((self.blue,))
+                self.wait_for(started.is_set)
+                self.assertEqual(len(editor.media_list.get_children()), 1)
+                editor.seek(1000)
+                self.assertEqual(editor.position_ms, 1000)
+            finally:
+                release.set()
+            self.wait_for(lambda: len(editor.media_list.get_children()) == 2)
+
+    def test_close_releases_preview_video_for_renaming(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        self.assert_preview(editor, 100, 0)
+        editor.seek(0)
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=False):
+            self.assertTrue(editor.close())
+        renamed = self.red.with_name('renamed.mp4')
+        self.red.rename(renamed)
+        self.assertTrue(renamed.is_file())
+
+    def test_drag_changes_order_only_when_released_on_another_clip(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.import_paths((self.blue,))
+        self.wait_for(lambda: len(editor.media_list.get_children()) == 2)
+        editor.append_button.invoke()
+        self.app.update()
+        canvas = editor.timeline
+        width = canvas.winfo_width()
+        left, right = width // 4, 3 * width // 4
+        before = editor.project.clips
+
+        def drag(end_y):
+            canvas.event_generate('<ButtonPress-1>', x=left, y=60)
+            canvas.event_generate('<B1-Motion>', x=right, y=end_y)
+            canvas.event_generate('<ButtonRelease-1>', x=right, y=end_y)
+            self.app.update()
+
+        drag(15)
+        self.assertEqual(editor.project.clips, before)
+        drag(60)
+        self.assertEqual(editor.project.clips, before[::-1])
+
+    def test_drag_out_edge_trims_without_moving_clips_and_undoes_once(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(1000)
+        editor.split_button.invoke()
+        editor.seek(500)
+        editor._refresh()
+        self.app.update()
+        canvas = editor.timeline
+        edge = round(editor._x(1000))
+        target = round(editor._x(600))
+        canvas.event_generate('<ButtonPress-1>', x=edge - 3, y=64)
+        canvas.event_generate('<B1-Motion>', x=target - 3, y=64)
+        self.assertEqual(editor.project.clips[0].out_ms, 1000)
+        canvas.event_generate('<ButtonRelease-1>', x=target - 3, y=64)
+        self.assertEqual([c.in_ms for c in editor.project.clips], [0, 1000])
+        self.assertAlmostEqual(editor.project.clips[0].out_ms, 600, delta=5)
+        self.assertAlmostEqual(editor.project.duration_ms, 1600, delta=5)
+        editor.undo_button.invoke()
+        self.assertEqual([(c.in_ms, c.out_ms) for c in editor.project.clips], [(0, 1000), (1000, 2000)])
+
+    def test_drag_in_edge_previews_and_can_be_cancelled_without_committing(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        self.assert_preview(editor, 800, 0)
+        self.app.update()
+        original = editor.preview_image
+        canvas = editor.timeline
+        edge, target = (round(editor._x(ms)) + 3 for ms in (0, 500))
+        canvas.event_generate('<ButtonPress-1>', x=edge, y=64)
+        canvas.event_generate('<B1-Motion>', x=target, y=64)
+        self.wait_for(lambda: editor.preview_image is not original and editor.preview_image is not None)
+        canvas.event_generate('<ButtonRelease-1>', x=target, y=15)
+        self.assertEqual(editor.project.clips[0].in_ms, 0)
+        self.assertEqual(editor.position_ms, 800)
+        canvas.event_generate('<ButtonPress-1>', x=edge, y=64)
+        canvas.event_generate('<B1-Motion>', x=target, y=64)
+        canvas.event_generate('<ButtonRelease-1>', x=target, y=64)
+        self.assertAlmostEqual(editor.project.clips[0].in_ms, 500, delta=5)
+        self.assertEqual(editor.project.clips[0].out_ms, 2000)
+
+    def test_escape_consumes_held_drag_until_release(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(800)
+        canvas = editor.timeline
+        edge = round(editor._x(0)) + 3
+        canvas.event_generate('<ButtonPress-1>', x=edge, y=64)
+        canvas.event_generate('<B1-Motion>', x=edge + 100, y=64)
+        canvas.focus_force()
+        self.app.update()
+        canvas.event_generate('<KeyPress-Escape>')
+        canvas.event_generate('<B1-Motion>', x=edge + 150, y=64)
+        canvas.event_generate('<ButtonRelease-1>', x=edge + 150, y=64)
+        self.assertEqual(editor.position_ms, 800)
+        self.assertEqual(editor.project.clips[0].in_ms, 0)
+
+    def test_edge_drag_released_beyond_canvas_does_not_commit(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        canvas = editor.timeline
+        edge = round(editor._x(2000)) - 3
+        canvas.event_generate('<ButtonPress-1>', x=edge, y=64)
+        canvas.event_generate('<B1-Motion>', x=edge - 150, y=64)
+        canvas.event_generate('<ButtonRelease-1>', x=-1, y=64)
+        self.assertEqual(editor.project.clips[0].out_ms, 2000)
+
+    def test_applying_pending_trim_consumes_edge_gesture_on_old_layout(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(1000)
+        editor.split_button.invoke()
+        editor.left_button.invoke()
+        editor.out_time.set('1.600')
+        canvas = editor.timeline
+        edge = round(editor._x(1000)) - 3
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=True):
+            canvas.event_generate('<ButtonPress-1>', x=edge, y=64)
+            canvas.event_generate('<B1-Motion>', x=edge - 120, y=64)
+            canvas.event_generate('<ButtonRelease-1>', x=edge - 120, y=64)
+        self.assertEqual([(c.in_ms, c.out_ms) for c in editor.project.clips], [(1000, 1600), (0, 1000)])
+        self.assertEqual(editor.position_ms, 0)
+
+    def test_timed_effect_moves_and_trims_without_touching_video(self):
+        from video_edit_ui import FX_TOP
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(200)
+        editor.add_timed_effect('mono')
+        editor.fx_start.set('0.200')
+        editor.fx_end.set('0.900')
+        editor.fx_apply.invoke()
+        initial = editor.project.effects[0]
+        original_clips = editor.project.clips
+        self.assertEqual((initial.start_ms, initial.end_ms), (200, 900))
+        self.app.update()
+        canvas = editor.timeline
+        lane = FX_TOP + 12
+        center = round(editor._x(550))
+        dx = round(editor._px_per_ms * 400)
+        canvas.event_generate('<ButtonPress-1>', x=center, y=lane)
+        canvas.event_generate('<B1-Motion>', x=center + dx, y=lane)
+        self.assertEqual(editor.project.effects, (initial,))
+        canvas.event_generate('<ButtonRelease-1>', x=center + dx, y=lane)
+        moved = editor.project.effects[0]
+        self.assertAlmostEqual(moved.start_ms, 600, delta=5)
+        self.assertEqual(moved.end_ms - moved.start_ms, 700)
+        edge = round(editor._x(moved.end_ms)) - 3
+        delta = round(editor._px_per_ms * 300)
+        canvas.event_generate('<ButtonPress-1>', x=edge, y=lane)
+        canvas.event_generate('<B1-Motion>', x=edge - delta, y=lane)
+        canvas.event_generate('<ButtonRelease-1>', x=edge - delta, y=lane)
+        self.assertAlmostEqual(editor.project.effects[0].end_ms, 1000, delta=5)
+        self.assertEqual(editor.project.clips, original_clips)
+        editor.undo_button.invoke()
+        self.assertEqual(editor.project.effects, (moved,))
+        editor.undo_button.invoke()
+        self.assertEqual(editor.project.effects, (initial,))
+
+    def test_save_persists_typed_fx_times_and_close_prompts(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(200)
+        editor.add_fx_button.invoke()
+        self.assertTrue(editor.save())
+        editor.fx_end.set('1.100')
+        self.assertFalse(editor.save_button.instate(['disabled']))
+        editor.save_button.invoke()
+        self.assertEqual(editor.project.effects[0].end_ms, 1100)
+        editor.fx_end.set('1.400')
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=None):
+            self.assertFalse(editor.close())
+        self.assertEqual(editor.project.effects[0].end_ms, 1100)
+        self.assertEqual(editor.fx_end.get(), '1.400')
+
+    def test_add_fx_keeps_requested_playhead_after_applying_pending_times(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(100)
+        editor.add_timed_effect('mono')
+        editor.seek(1200)
+        editor.fx_end.set('0.600')
+        with patch('video_edit_ui.messagebox.askyesnocancel', return_value=True):
+            editor.add_timed_effect('warm')
+        self.assertEqual([(b.start_ms, b.end_ms) for b in editor.project.effects],
+                         [(100, 600), (1200, 2000)])
+        self.assertEqual(editor.position_ms, 1200)
+
+    def test_fx_hit_test_prefers_real_interval_over_tiny_neighbor_padding(self):
+        from types import SimpleNamespace
+        from video_edit_ui import FX_TOP
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.project.add_effect(1, 3, 'mono')
+        warm = editor.project.add_effect(3, 6, 'warm')
+        with patch.object(editor, '_x', side_effect=lambda ms: 100 + ms / 4):
+            block = editor._fx_under_pointer(SimpleNamespace(x=101, y=FX_TOP + 1))
+        self.assertIsNotNone(block)
+        self.assertEqual(block.id, warm)
+
+    def test_fx_time_entries_require_a_selected_block(self):
+        from tkinter import ttk
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        entries = [widget for widget in editor.fx_label.master.winfo_children()
+                   if isinstance(widget, ttk.Entry)]
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(all(entry.instate(['disabled']) for entry in entries))
+        editor.add_timed_effect('mono')
+        self.assertTrue(all(entry.instate(['!disabled']) for entry in entries))
+        editor.fx_delete.invoke()
+        self.assertTrue(all(entry.instate(['disabled']) for entry in entries))
+
+    def test_undo_cancels_fx_drag_even_without_saved_undo_history(self):
+        from video_edit_ui import FX_TOP
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.add_timed_effect('mono')
+        editor.fx_end.set('0.500')
+        self.assertTrue(editor.save())
+        self.assertTrue(editor.close())
+        editor = self.open_editor()
+        before = editor.project.effects
+        canvas = editor.timeline
+        x, y = round(editor._x(250)), FX_TOP + 12
+        dest = round(editor._x(900))
+        canvas.event_generate('<ButtonPress-1>', x=x, y=y)
+        canvas.event_generate('<B1-Motion>', x=dest, y=y)
+        self.assertIsNotNone(editor._block_drag)
+        editor.undo()
+        canvas.event_generate('<ButtonRelease-1>', x=dest, y=y)
+        self.assertEqual(editor.project.effects, before)
+
+    def test_moving_fx_previews_inside_draft_without_moving_playhead(self):
+        from video_edit_ui import FX_TOP
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.add_timed_effect('mono')
+        editor.fx_end.set('0.500')
+        editor.fx_apply.invoke()
+        canvas = editor.timeline
+        x, y = round(editor._x(250)), FX_TOP + 12
+        dest = round(editor._x(900))
+        canvas.event_generate('<ButtonPress-1>', x=x, y=y)
+        position = editor.position_ms
+        with patch.object(editor, '_send_preview'):
+            canvas.event_generate('<B1-Motion>', x=dest, y=y)
+        draft = editor._block_drag
+        self.assertGreater(draft.start_ms, position)
+        self.assertEqual(editor.position_ms, position)
+        self.assertEqual(editor._request[2], draft.start_ms)
+        self.assertEqual(editor._request[-1], ('mono', 100))
+        editor._cancel_timeline_drag()
+
+    def test_overlapping_effect_drag_stays_on_last_valid_range(self):
+        from video_edit_ui import FX_TOP
+
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(200)
+        editor.add_timed_effect('mono')
+        editor.fx_end.set('0.600')
+        editor.fx_apply.invoke()
+        editor.seek(800)
+        editor.add_timed_effect('warm')
+        self.app.update()
+        before = editor.project.effects
+        canvas = editor.timeline
+        x, y = round(editor._x(400)), FX_TOP + 12
+        dx = round(editor._px_per_ms * 600)
+        canvas.event_generate('<ButtonPress-1>', x=x, y=y)
+        canvas.event_generate('<B1-Motion>', x=x + dx, y=y)
+        canvas.event_generate('<ButtonRelease-1>', x=x + dx, y=y)
+        self.assertEqual(editor.project.effects[1], before[1])
+        self.assertAlmostEqual(editor.project.effects[0].end_ms, 800, delta=5)
+        editor.undo_button.invoke()
+        self.assertEqual(editor.project.effects, before)
+
+    def test_timed_effect_changes_preview_only_inside_range_and_exports(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.seek(400)
+        self.assertTrue(callable(getattr(editor, 'add_timed_effect', None)))
+        editor.add_timed_effect('mono')
+        editor.fx_end.set('1.200')
+        editor.fx_apply.invoke()
+        self.assert_preview(editor, 399, 0)
+        previous = editor.preview_image
+        editor.seek(400)
+
+        def spread():
+            image = editor.preview_image
+            if image and image is not previous:
+                rgb = image.get(image.width() // 2, image.height() // 2)
+                return max(rgb) - min(rgb) if max(rgb) > 30 else None
+            return None
+
+        self.wait_for(lambda: (value := spread()) is not None and value < 8)
+        editor.effect_strength_text.set('45')
+        editor.effect_apply.invoke()
+        self.assertEqual(editor.project.effects[0].strength, 45)
+        self.assertEqual(editor.project.clips[0].effect, 'none')
+        self.wait_for(lambda: (value := spread()) is not None and 65 < value < 180)
+        self.assert_preview(editor, 1200, 0)
+        target = self.root / 'timed.mp4'
+        editor.start_export(target)
+        self.wait_for(lambda: target.is_file() and editor.export_button.cget('text') == 'Xuất MP4', timeout=25)
+        from video_edit_preview import PreviewDecoder
+
+        decoder = PreviewDecoder()
+        self.addCleanup(decoder.close)
+        inside = decoder.read(target, 800, 32, 18)[-3:]
+        outside = decoder.read(target, 1400, 32, 18)[-3:]
+        self.assertTrue(65 < max(inside) - min(inside) < 180)
+        self.assertGreater(outside[0] - max(outside[1:]), 200)
+        self.assertTrue(editor.save())
+        self.assertTrue(editor.close())
+        reopened = self.open_editor()
+        self.assertEqual([(b.start_ms, b.end_ms, b.strength) for b in reopened.project.effects], [(400, 1200, 45)])
+
+    def test_clip_effect_changes_preview_and_survives_reopen(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        self.assert_preview(editor, 100, 0)
+        editor.effect_buttons['mono'].invoke()
+        self.assertEqual(editor.project.clips[0].effect, 'mono')
+        editor.save_button.invoke()
+        self.assertTrue(editor.close())
+        reopened = self.open_editor()
+        self.assertEqual(reopened.project.clips[0].effect, 'mono')
+        self.wait_for(lambda: reopened.preview_image is not None)
+        image = reopened.preview_image
+        pixel = image.get(image.width() // 2, image.height() // 2)
+        self.assertGreater(min(pixel), 30)
+        self.assertLess(max(pixel) - min(pixel), 8)
+        reopened.effect_buttons['warm'].invoke()
+        reopened.undo_button.invoke()
+        self.assertEqual(reopened.project.clips[0].effect, 'mono')
+
+    def test_export_button_renders_the_current_clip_effect(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.effect_buttons['mono'].invoke()
+        target = self.root / 'timeline.mp4'
+        with patch('video_edit_ui.filedialog.asksaveasfilename', return_value=str(target)):
+            editor.export_button.invoke()
+        self.wait_for(lambda: target.is_file() and editor.export_button.cget('text') == 'Xuất MP4', timeout=20)
+        self.assertFalse((self.revision / 'video-edit' / 'timeline.json').exists())
+        from video_edit_preview import PreviewDecoder
+
+        decoder = PreviewDecoder()
+        self.addCleanup(decoder.close)
+        pixel = decoder.read(target, 500, 32, 18)[-3:]
+        self.assertGreater(min(pixel), 30)
+        self.assertLess(max(pixel) - min(pixel), 8)
+
+    def test_strength_slider_live_preview_and_one_undo_for_a_drag(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.inspector_tabs.select(1)
+        editor.effect_buttons['mono'].invoke()
+
+        def spread():
+            image = editor.preview_image
+            if image is None:
+                return None
+            pixel = image.get(image.width() // 2, image.height() // 2)
+            return max(pixel) - min(pixel) if max(pixel) > 30 else None
+
+        self.wait_for(lambda: (value := spread()) is not None and value < 8)
+        scale = editor.effect_scale
+        x, y = scale.coords(100)
+        scale.event_generate('<ButtonPress-1>', x=x, y=y)
+        for level in (75, 50, 25):
+            target, _ = scale.coords(level)
+            scale.event_generate('<B1-Motion>', x=target, y=y)
+            self.app.update()
+        self.assertLessEqual(abs(scale.get() - 25), 2)
+        self.assertEqual(editor.project.clips[0].effect_strength, 100)
+
+        def has_color():
+            image = editor.preview_image
+            if image:
+                r, g, b = image.get(image.width() // 2, image.height() // 2)
+                return r - max(g, b) > 130
+            return False
+
+        self.wait_for(has_color)
+        scale.event_generate('<ButtonRelease-1>', x=target, y=y)
+        self.assertEqual(editor.project.clips[0].effect_strength, scale.get())
+        editor.undo_button.invoke()
+        self.assertEqual(editor.project.clips[0].effect_strength, 100)
+
+    def test_exact_strength_entry_saves_without_changing_other_clip(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.append_button.invoke()
+        editor.inspector_tabs.select(1)
+        editor.effect_buttons['blur'].invoke()
+        editor.effect_strength_text.set('37')
+        editor.effect_apply.invoke()
+        self.assertEqual(editor.effect_scale.get(), 37)
+        editor.effect_strength_text.set('101')
+        editor.effect_apply.invoke()
+        self.assertEqual(editor.effect_scale.get(), 37)
+        self.assertEqual(editor.effect_strength_text.get(), '37')
+        editor.save_button.invoke()
+        self.assertTrue(editor.close())
+        reopened = self.open_editor()
+        self.assertEqual([(c.effect, c.effect_strength) for c in reopened.project.clips],
+                         [('none', 100), ('blur', 37)])
+
+    def test_pane_dividers_resize_library_inspector_and_timeline(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        horizontally = editor.workspace_split
+        vertically = editor.timeline_split
+        library, viewer, inspector = [editor.nametowidget(p) for p in horizontally.panes()]
+        _, timeline = [editor.nametowidget(p) for p in vertically.panes()]
+
+        def drag(pane, index, dx, dy):
+            x, y = pane.sash_coord(index)
+            x += 3
+            y += 3
+            pane.event_generate('<ButtonPress-1>', x=x, y=y)
+            pane.event_generate('<B1-Motion>', x=x + dx, y=y + dy)
+            pane.event_generate('<ButtonRelease-1>', x=x + dx, y=y + dy)
+            self.app.update()
+
+        initial_library, initial_inspector = library.winfo_width(), inspector.winfo_width()
+        initial_height = timeline.winfo_height()
+        drag(horizontally, 0, 36, 0)
+        drag(horizontally, 1, -36, 0)
+        drag(vertically, 0, 0, -46)
+        self.assertGreater(library.winfo_width(), initial_library + 20)
+        self.assertGreater(inspector.winfo_width(), initial_inspector + 20)
+        self.assertGreater(timeline.winfo_height(), initial_height + 25)
+        self.assertGreater(viewer.winfo_width(), 250)
+
+    def test_trim_and_strength_controls_remain_visible_at_minimum_workspace_height(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        width, height = editor.minsize()
+        editor.geometry(f'{width}x{height}')
+        self.app.update()
+        self.assertTrue(editor.saved_label.winfo_ismapped())
+        from video_edit_ui import FX_BOTTOM
+        self.assertGreater(editor.timeline.winfo_height(), FX_BOTTOM)
+        pane = editor.timeline_split
+        x, y = pane.sash_coord(0)
+        pane.sash_place(0, x, y - 500)
+        self.app.update()
+        for control in (editor.in_entry, editor.out_entry, editor.trim_button):
+            self.assertTrue(control.winfo_ismapped())
+            self.assertGreaterEqual(control.winfo_height(), 20)
+        editor.effect_buttons['mono'].invoke()
+        editor.inspector_tabs.select(1)
+        self.app.update()
+        self.assertTrue(editor.effect_scale.winfo_ismapped())
+        self.assertGreaterEqual(editor.effect_scale.winfo_height(), 20)
+
+    def test_transport_keeps_the_full_clock_visible_at_minimum_width(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        width, height = editor.minsize()
+        editor.geometry(f'{width}x{height}')
+        self.app.update()
+        clock = next(widget for widget in editor.play_button.master.winfo_children()
+                     if widget.winfo_class() == 'Label' and str(widget.cget('textvariable')) == str(editor.clock))
+        self.assertTrue(clock.winfo_ismapped())
+        self.assertGreaterEqual(clock.winfo_width(), clock.winfo_reqwidth())
+        self.assertTrue(editor.audio_button.winfo_ismapped())
+        self.assertTrue(editor.play_button.winfo_ismapped())
+
+    def test_undo_cancels_current_strength_drag_without_applying_to_prior_effect(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.inspector_tabs.select(1)
+        editor.effect_buttons['mono'].invoke()
+        editor.effect_buttons['blur'].invoke()
+        self.app.update()
+        scale = editor.effect_scale
+        x, y = scale.coords(100)
+        target, _ = scale.coords(30)
+        scale.event_generate('<ButtonPress-1>', x=x, y=y)
+        scale.event_generate('<B1-Motion>', x=target, y=y)
+        editor.undo_button.invoke()
+        scale.event_generate('<B1-Motion>', x=target - 5, y=y)
+        scale.event_generate('<ButtonRelease-1>', x=target - 5, y=y)
+        self.assertEqual((editor.project.clips[0].effect, editor.project.clips[0].effect_strength), ('mono', 100))
+        self.assertEqual(scale.get(), 100)
+
+    def test_strength_entry_undo_shortcut_does_not_undo_timeline(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.inspector_tabs.select(1)
+        editor.effect_buttons['mono'].invoke()
+        editor.effect_entry.focus_force()
+        editor.effect_strength_text.set('42')
+        self.app.update()
+        editor.effect_entry.event_generate('<Control-z>')
+        self.assertEqual(editor.project.clips[0].effect, 'mono')
+
+    def test_secondary_mouse_buttons_do_not_modify_strength(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.inspector_tabs.select(1)
+        editor.effect_buttons['mono'].invoke()
+        self.app.update()
+        scale = editor.effect_scale
+        x, y = scale.coords(100)
+        target, _ = scale.coords(35)
+        for button in (2, 3):
+            scale.event_generate(f'<ButtonPress-{button}>', x=x, y=y)
+            scale.event_generate(f'<B{button}-Motion>', x=target, y=y)
+            scale.event_generate(f'<ButtonRelease-{button}>', x=target, y=y)
+            self.assertEqual(editor.project.clips[0].effect_strength, 100)
+
+    def test_audio_follows_trimmed_clips_and_stops_on_seek(self):
+        self.use_videos_with_sound()
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.import_paths((self.blue,))
+        self.wait_for(lambda: len(editor.project.media) == 2)
+        editor.append_button.invoke()
+        a, b = editor.project.clips
+        editor.project.trim(a.id, 500, 1200)
+        editor.project.trim(b.id, 400, 1500)
+        editor.seek(470)
+        with patch.object(editor.audio, 'play') as play, patch.object(editor.audio, 'stop') as stop:
+            editor.toggle_play()
+            play.assert_called_once_with(self.red.resolve(), 970, 230)
+            self.wait_for(lambda: play.call_count == 2)
+            path, start, duration = play.call_args.args
+            self.assertEqual(path, self.blue.resolve())
+            self.assertGreaterEqual(start, 400)
+            self.assertLess(start, 580)
+            self.assertEqual(start + duration, 1500)
+            editor.seek(0)
+            self.assertFalse(editor.playing)
+            self.assertTrue(stop.called)
+
+    def test_muting_while_playing_stops_audio_without_pausing_picture(self):
+        self.app.project = (self.revision, self.make_video('Có tiếng.mp4', 'red', sound=True), None)
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        with patch.object(editor.audio, 'play') as play, patch.object(editor.audio, 'stop') as stop:
+            editor.toggle_play()
+            editor.audio_button.invoke()
+            self.assertTrue(editor.playing)
+            self.assertTrue(stop.called)
+            self.wait_for(lambda: editor.position_ms >= 150)
+            self.assertEqual(play.call_count, 1)
+            editor.audio_button.invoke()
+            self.assertEqual(play.call_count, 2)
+            self.assertGreaterEqual(play.call_args.args[1], 150)
+
+    def _start_controlled_audio(self):
+        self.app.project = (self.revision, self.make_video('Tín hiệu thử.mp4', 'red', sound=True), None)
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+
+        # Freeze only the editor's clock; Tk, the decoder thread and wait_for still run.
+        clock = self.enterContext(patch('video_edit_ui.time')).monotonic
+        clock.return_value = 0.0
+        decoder = Mock(spec=subprocess.Popen, stdout=BytesIO())
+        player = Mock(spec=subprocess.Popen, stdout=None)
+        decoder.poll.return_value = player.poll.return_value = None
+        self.enterContext(patch('video_edit_audio.shutil')).which.return_value = 'ffplay'
+        processes = self.enterContext(patch('video_edit_audio.subprocess', wraps=subprocess))
+        processes.Popen.side_effect = (decoder, player)
+
+        editor.play_button.invoke()
+        clock.return_value = 0.25
+        self.wait_for(lambda: editor.position_ms == 250)
+        self.assertTrue(editor.playing)
+        self.assertIs(editor.audio.decoder, decoder)
+        self.assertIs(editor.audio.player, player)
+        decoder.kill.assert_not_called()
+        player.kill.assert_not_called()
+        return editor, clock, decoder, player
+
+    def test_audio_processes_stop_when_editor_pauses(self):
+        editor, clock, decoder, player = self._start_controlled_audio()
+        editor.play_button.invoke()
+        self.assertFalse(editor.playing)
+        self.assertEqual(editor.position_ms, 250)
+        self.assertIsNone(editor.audio.player)
+        self.assertIsNone(editor.audio.decoder)
+        for process in (player, decoder):
+            process.kill.assert_called_once()
+            process.wait.assert_called_once()
+
+    def test_audio_player_error_reports_failure_without_pausing_picture(self):
+        editor, clock, decoder, player = self._start_controlled_audio()
+        self.assertNotIn('Không phát được tiếng', editor.notice.get())
+        # The player fails independently, before the editor has stopped either child.
+        player.poll.return_value = 23
+        self.wait_for(lambda: 'Không phát được tiếng' in editor.notice.get())
+        self.assertTrue(editor.playing)
+        self.assertIsNone(editor.audio.player)
+        self.assertIsNone(editor.audio.decoder)
+        decoder.kill.assert_called_once()
+        decoder.wait.assert_called_once()
+        player.wait.assert_called_once()
+
+        position_at_notice = editor.position_ms
+        clock.return_value = 0.5
+        self.wait_for(lambda: position_at_notice < editor.position_ms < editor.project.duration_ms)
+        self.assertTrue(editor.playing)
+        self.assertIsNone(editor.audio.player)
+        editor.play_button.invoke()
+        self.assertFalse(editor.playing)
+
+    def test_play_crosses_join_and_stops_at_end(self):
+        editor = self.open_editor()
+        self.wait_for(lambda: len(editor.project.clips) == 1)
+        editor.import_paths((self.blue,))
+        self.wait_for(lambda: len(editor.media_list.get_children()) == 2)
+        editor.append_button.invoke()
+        editor.seek(1920)
+        editor.play_button.invoke()
+        self.wait_for(lambda: editor.position_ms >= 2100)
+        self.assertTrue(editor.playing)
+        self.wait_for(lambda: not editor.playing)
+        self.assertEqual(editor.position_ms, 4000)
+        self.assert_preview(editor, 4000, 2)

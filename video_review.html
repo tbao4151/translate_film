@@ -1,18 +1,184 @@
 <!doctype html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vietsub Studio | Biên tập cùng video</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BaoNghia EditVideo | Vietsub Studio</title>
 <style>
 :root{color-scheme:dark;--bg:#10141d;--panel:#171e2b;--input:#202a3a;--border:#303c4f;--muted:#a2afc2;--fg:#e5eaf2;--blue:#7699ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 'Segoe UI',system-ui,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid var(--border)}h1,h2,p{margin:0}h1{font-size:19px}h2{font-size:15px}small,.muted{color:var(--muted)}main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:12px;padding:12px;min-height:calc(100vh - 68px)}.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:10px}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}button,select,input,textarea{font:inherit;color:inherit}button,select,input[type=search],textarea{background:var(--input);border:1px solid var(--border);border-radius:6px;padding:8px 10px}button{cursor:pointer}button:hover{border-color:var(--blue)}button:disabled{opacity:.5;cursor:default}button.danger{color:#ffb4aa;border-color:#824747}button.danger:hover:not(:disabled){background:#492929;border-color:#ffb4aa}button.primary{background:#3d70df;border-color:#3d70df;color:white;font-weight:600}input[type=range]{accent-color:var(--blue);min-width:0}label{display:flex;align-items:center;gap:5px}textarea{width:100%;resize:vertical;min-height:86px}#stage{position:relative;margin:0 auto;width:min(100%,calc(47vh * var(--ratio,1.77778)));aspect-ratio:var(--ratio,1.77778);background:#05070c;overflow:hidden}video{width:100%;height:100%;display:block}#mask{position:absolute;inset:auto 0 0;background:#000;pointer-events:none;display:none}#overlay{position:absolute;left:3%;right:3%;bottom:3%;text-align:center;white-space:pre-line;line-height:1.18;color:#fff;font-weight:600;font-family:Arial,sans-serif;font-size:var(--subtitle-px,18px);text-shadow:0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000;pointer-events:none;overflow-wrap:anywhere}#timeline{flex:1}#time{font-variant-numeric:tabular-nums;white-space:nowrap}#zh{white-space:pre-wrap;background:var(--input);padding:9px;border-radius:6px;min-height:42px;font-size:16px;overflow-wrap:anywhere}#list{min-height:140px;height:clamp(150px,calc(100vh - 540px),520px);overflow:auto;border:1px solid var(--border);border-radius:6px}.cue{display:grid;grid-template-columns:40px 83px 1fr;gap:5px;width:100%;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left;font-size:13px;background:transparent;align-items:start}.cue.selected{background:#304b77}.cue.playing{box-shadow:inset 3px 0 #7bd5b0}.cue span:last-child{overflow-wrap:anywhere}.cue .issue{color:#f2c078}#search{flex:1;min-width:100px}#status{min-height:1.5em;overflow-wrap:anywhere}#status.error{color:#ffb4aa}#videoError{color:#f2c078}#details{display:grid;gap:5px}.grow{flex:1}.end{justify-content:space-between}@media(max-width:800px){main{grid-template-columns:1fr}#list{height:300px}#stage{width:min(100%,calc(55vh * var(--ratio,1.77778)))}}
-input[type=text]{min-width:0;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:7px 8px;color:inherit}.timing{display:grid;grid-template-columns:1fr 1fr;gap:8px}.timing label{display:flex;flex-direction:column;align-items:stretch;gap:4px}.timing button{padding:4px 6px;font-size:12px}.timing input{width:100%;font-variant-numeric:tabular-nums}.timelineTools{padding-bottom:4px;border-bottom:1px solid var(--border)}#time{min-width:190px;text-align:right}#status{margin:0}dialog{max-width:min(560px,92vw);width:100%;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:10px;padding:18px}dialog::backdrop{background:#080c12bb}dialog label{display:block;margin:10px 0 4px}dialog input[type=text]{width:100%}dialog textarea{min-height:65px}dialog .bar{margin-top:12px}dialog [hidden]{display:none!important}#dialogError{color:#ffb4aa;min-height:1.4em}</style></head><body>
-<header><div><h1>Vietsub Studio / Biên tập cùng video</h1><small id="filename">Đang mở dự án...</small></div><button id="finish">Kết thúc biên tập</button></header>
+input[type=text]{min-width:0;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:7px 8px;color:inherit}.timing{display:grid;grid-template-columns:1fr 1fr;gap:8px}.timing label{display:flex;flex-direction:column;align-items:stretch;gap:4px}.timing button{padding:4px 6px;font-size:12px}.timing input{width:100%;font-variant-numeric:tabular-nums}.timelineTools{padding-bottom:4px;border-bottom:1px solid var(--border)}#time{min-width:190px;text-align:right}#status{margin:0}dialog{max-width:min(560px,92vw);width:100%;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:10px;padding:18px}dialog::backdrop{background:#080c12bb}dialog label{display:block;margin:10px 0 4px}dialog input[type=text]{width:100%}dialog textarea{min-height:65px}dialog .bar{margin-top:12px}dialog [hidden]{display:none!important}#dialogError{color:#ffb4aa;min-height:1.4em}
+[hidden]{display:none!important}
+/* Cleanup workspace: one stage, one contextual inspector and a shared source timeline. */
+body:has(main.cleanup-workspace){--bg:#101215;--panel:#191c21;--input:#252a33;--border:#343a45;--muted:#a8b2c1;--blue:#73c9f2}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}.brand-mark{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:#1c3746;color:#a1ddf6}.brand-mark svg{width:20px;height:20px}
+#filename{overflow-wrap:anywhere}body:has(main.cleanup-workspace) header{padding-block:7px}#cleanupToggle[aria-expanded=true]{background:#203a48;border-color:#54869d;color:#aee8ff}
+.cleanup-workspace{grid-template-columns:minmax(0,1fr) minmax(340px,400px);grid-template-areas:'stage inspector' 'timeline timeline';align-content:start;align-items:stretch;min-height:0;gap:10px;font-size:13px}
+#previewPanel{grid-area:stage}#inspectorPanel{grid-area:inspector;display:flex;flex-direction:column}
+main:not(.cleanup-workspace){grid-template-areas:'stage inspector'}
+.cleanup-workspace .panel{padding:0;gap:0;overflow:hidden}
+.editor-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:1px solid var(--border)}
+.editor-head h2,.timeline-head h2{font-size:14px}.editor-tag{color:#b3e4fa;background:#203340;border:1px solid #334b5c;border-radius:4px;padding:1px 6px;font-size:11px;letter-spacing:.04em}
+.cleanup-workspace #previewHeading{display:none}
+.cleanup-workspace #canvas{display:grid;place-items:center;min-width:0;padding:10px;background-color:#111317;background-image:radial-gradient(#363c47 1px,transparent 1px);background-size:12px 12px}
+.cleanup-workspace #stage{width:min(100%,calc(clamp(175px,26vh,390px) * var(--ratio,1.77778)));background:#07090b;box-shadow:0 0 0 1px #3b424c}
+.cleanup-workspace video{object-fit:contain}
+.cleanup-workspace button,.cleanup-workspace select,.cleanup-workspace input[type=text],.cleanup-workspace input[type=search]{padding:5px 8px}
+.cleanup-workspace button:focus-visible,.cleanup-workspace summary:focus-visible,.cleanup-workspace input:focus-visible,.cleanup-workspace select:focus-visible,#cleanupRuler:focus-visible{outline:2px solid #87d8ff;outline-offset:-2px}
+#previewPlayback{flex-wrap:nowrap}.cleanup-workspace #previewPlayback{padding:8px 12px;border-top:1px solid var(--border)}.cleanup-workspace #play{min-width:76px}.cleanup-workspace #time{min-width:0;font-size:12px}
+#cleanupGeometry{padding:7px 12px;border-top:1px solid var(--border)}.geometry-title{font-weight:600;color:#c6dae8}.cleanup-workspace #cleanupDraw[aria-pressed=true],.cleanup-workspace #cleanupMoveRegion[aria-pressed=true]{background:#244556;border-color:#73c9f2}
+#cleanupDrawHelp{color:#9fd5ea}.cleanup-workspace #videoError:not(:empty){padding:4px 12px}
+#previewOptions{display:flex;flex-direction:column;gap:10px}#previewSettings{display:none}.cleanup-workspace #previewOptions{display:block;margin:0 12px 8px}.cleanup-workspace #previewSettings{display:list-item;cursor:pointer;color:var(--muted)}.cleanup-workspace #previewOptions > .bar{margin-top:6px}
+#dubPlayer{margin-top:6px}#dubAudio{display:block;width:100%;max-width:400px;margin-top:4px}
+#cleanupTabs{justify-content:start;gap:4px;padding:5px 8px;border-bottom:1px solid var(--border)}
+#cleanupTabs button{background:transparent;border-color:transparent;border-radius:4px;color:var(--muted)}#cleanupTabs button[aria-selected=true]{background:#243744;color:#c3ecff;border-color:#395566}
+.cleanup-workspace #inspectorPanel{position:relative;min-height:0}
+.cleanup-workspace #inspectorBody{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0}
+.cleanup-workspace #cleanupPanel,.cleanup-workspace #cleanupAssets,#subtitlePanel{display:flex;flex-direction:column;gap:8px}
+.cleanup-workspace :is(#cleanupPanel,#cleanupAssets,#subtitlePanel)>*{flex:none}
+.cleanup-workspace #cleanupPanel,.cleanup-workspace #cleanupAssets,.cleanup-workspace #subtitlePanel{align-content:start;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:9px 10px}
+.cleanup-workspace #list{height:auto;max-height:210px;min-height:90px}
+#cleanupPanel fieldset,#cleanupAssets fieldset{min-width:0;margin:0;border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+#cleanupPanel legend,#cleanupAssets legend{color:#c6dae8;font-weight:600}#cleanupAssets input[type=file]{width:100%;font-size:13px}#cleanupAssets label.file{align-items:start;flex-direction:column;word-break:break-word;margin:5px 0}
+:is(#cleanupAssetPreview,#cleanupImagePreview){display:block;width:84px;height:56px;object-fit:contain;background:#0f1319;border:1px solid var(--border);border-radius:4px}
+#cleanupImagePicker{width:100%;min-width:0}#cleanupImageTools,#cleanupItemStatus{overflow-wrap:anywhere}
+#cleanupPanel .timing select,#cleanupStart,#cleanupEnd{width:100%}#cleanupPanel .timing button{align-self:start;font-size:11px}
+#cleanupPanel .bar{gap:5px}#cleanupPanel .cleanup-fields{align-items:start}#cleanupPanel .cleanup-actions{margin-top:4px}#cleanupProgress,#cleanupWarnings{font-size:12px}
+#cleanupSelection{position:sticky;top:-9px;z-index:2;background:var(--panel);padding:4px 0;border-bottom:1px solid var(--border)}
+#cleanupSelection .bar{justify-content:space-between}#cleanupSelection button{font-size:11px;white-space:nowrap}
+#cleanupScanFields{scroll-margin-top:64px}#cleanupWarnings:empty,#cleanupEvidenceTools:has(#cleanupSamples[hidden]):has(#cleanupEvidence[hidden]){display:none}
+#cleanupMessage{padding:0 10px;color:#b0ddeb;overflow-wrap:anywhere}#cleanupMessage:not(:empty){padding:5px 10px;border-top:1px solid var(--border)}
+#cleanupItems{list-style:none;padding:0;margin:0;min-height:58px;max-height:136px;overflow:auto;border:1px solid var(--border);border-radius:6px}#cleanupItems:empty{display:none}
+#cleanupItems li{display:flex;gap:6px;align-items:flex-start;padding:5px 6px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#cleanupItems li:last-child{border:0}#cleanupItems li.selected{background:#243644}#cleanupItems button{padding:2px 5px;font-size:12px;flex-shrink:0}#cleanupItems small{display:block}
+#cleanupEvidence{display:block;max-width:100%;max-height:114px;margin:5px auto;object-fit:contain}
+#cleanupWarnings,#cleanupHelp,#cleanupMessage.error{color:#f2c078;overflow-wrap:anywhere}
+#cleanupLayer{position:absolute;inset:0;pointer-events:none}
+#cleanupLayer.drawing{cursor:crosshair;touch-action:none;pointer-events:auto}
+#cleanupLayer .region{position:absolute;box-shadow:inset 0 0 0 2px #7bd5b0;pointer-events:none}
+#cleanupLayer .region.draft{box-shadow:inset 0 0 0 2px #8ba8ff;background:#4761b425}
+#cleanupLayer.moving{pointer-events:auto;touch-action:none}#cleanupLayer.moving .region{pointer-events:auto;cursor:move;touch-action:none}
+#cleanupTimelineFields{grid-area:timeline;min-width:0;padding:0 0 7px;background:#191c21;--labels:126px;--gutter:0px;--tick-gap:25%}
+.timeline-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border)}
+.timeline-head .bar{gap:5px}#cleanupTimelineFields .bar button,#cleanupTimelineFields select{font-size:12px;padding:4px 7px}
+#cleanupTimelineBody{position:relative;overflow:hidden;background:#121519}
+.cleanupTrack{display:grid;grid-template-columns:var(--labels) minmax(0,1fr);border-bottom:1px solid #2a303a;min-width:0}
+.cleanupTrackLabel{background:#20242b;color:#d3deec;font-size:12px;font-weight:600;padding:3px 6px 3px 9px;border-right:1px solid var(--border);display:flex;align-items:center;gap:7px;margin:0}
+.cleanupTrackLabel::before{content:'';width:7px;height:7px;border-radius:2px;background:var(--lane-color,#8194aa);flex:none}
+.cleanupTrack[data-track=source]{--lane-color:#68b4df}.cleanupTrack[data-track=subtitles]{--lane-color:#d1b469}.cleanupTrack[data-track=mask]{--lane-color:#64c3ab}.cleanupTrack[data-track=asset]{--lane-color:#bc9ce6}.cleanupTrack[data-track=cut]{--lane-color:#ee8795}.cleanupTrack[data-track=proposal]{--lane-color:#92a4bf}.cleanupTrack[data-track=trim]{--lane-color:#91ddf6}
+#cleanupTracks{max-height:170px;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
+.cleanupTimelineStatic{margin-right:var(--gutter)}
+#cleanupRuler,#cleanupTrimLane,.cleanupLane{position:relative;min-width:0;background-image:repeating-linear-gradient(90deg,#879bb730 0 1px,transparent 1px var(--tick-gap))}
+#cleanupRuler{height:30px;cursor:crosshair;font:11px/1.3 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#b4c0ce;background-color:#1a1e25}
+#cleanupTicks{position:absolute;inset:0;pointer-events:none}.ruler-tick{position:absolute;top:3px;transform:translateX(-50%);white-space:nowrap}.ruler-tick:first-child{transform:none;left:5px!important}.ruler-tick:last-child{transform:translateX(-100%);left:calc(100% - 5px)!important}
+#cleanupPlayhead{position:absolute;inset:0 var(--gutter) 0 var(--labels);z-index:3;pointer-events:none}
+#cleanupPlayheadLine{position:absolute;top:0;bottom:0;width:1px;background:#a6e7ff;transform:translateX(-1px)}#cleanupPlayheadLine::before{content:'';position:absolute;top:0;left:-4px;border:4px solid transparent;border-top:7px solid #a6e7ff}
+.cleanupLane{height:25px;overflow:hidden}.cleanupLane + .cleanupLane{border-top:1px dashed #303844}
+.cleanupClip,.cleanupSubtitleClip,#cleanupTrimBlock,.cleanupHandle{position:absolute;inset-block:2px}.cleanupClip,.cleanupSubtitleClip,.cleanupSourceClip{display:block;min-width:8px;text-align:left;font-size:12px;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1px solid #657c9c;border-radius:4px;background:#36445a;color:#f4f7fc}
+#cleanupTracks :is(.cleanupClip,.cleanupSubtitleClip),.cleanupSourceClip{padding:1px 3px}.cleanupSourceClip{position:absolute;inset:2px 0;background:#1c3d51;border-color:#466d89;color:#d2eeff}
+.cleanupSubtitleClip{background:#493c22;border-color:#8b7546}.cleanupClip[data-action=blur],.cleanupClip[data-action=cover]{background:#24534a;border-color:#64a895}.cleanupClip[data-action=logo],.cleanupClip[data-action=overlay]{background:#523e68;border-color:#aa8dc5}.cleanupClip[data-action=cut]{background:#592f3d;border-color:#b97587}
+.cleanupClip[data-status=skipped]{opacity:.55}.cleanupClip[aria-pressed=true],.cleanupSubtitleClip[aria-pressed=true]{box-shadow:inset 0 0 0 2px #ace9fb}
+#cleanupTrimLane{height:30px}#cleanupTrimBlock{border:1px solid #79bdda;background:#254554;min-width:1px;border-radius:4px}
+#cleanupTrimLane.split-handles #cleanupTrimStart{bottom:50%}#cleanupTrimLane.split-handles #cleanupTrimEnd{top:50%}
+.cleanup-workspace button.cleanupHandle{width:12px;padding:0;cursor:ew-resize;touch-action:none;background:#a3dcef;border:1px solid #242e3b;border-radius:4px;transform:translateX(-50%)}
+.cleanupHandle::before{content:'';position:absolute;inset:24% 3px;border-inline:1px solid #254c5d}.cleanupHandle:disabled{cursor:default}.cleanup-workspace button.cleanupHandle:focus-visible{outline-color:#162933}
+.timeline-note{display:flex;flex-wrap:wrap;gap:2px 14px;padding:5px 10px 0;color:var(--muted)}#cleanupTrimRange{font-variant-numeric:tabular-nums;color:#d1ebf6}
+@media(max-width:800px){main:not(.cleanup-workspace){grid-template-areas:'stage' 'inspector'}.cleanup-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:'stage' 'timeline' 'inspector'}.cleanup-workspace #inspectorBody{position:static}.cleanup-workspace #cleanupPanel,.cleanup-workspace #cleanupAssets,.cleanup-workspace #subtitlePanel{overflow:visible;scrollbar-gutter:auto}}
+@media(max-width:500px){header{padding:9px 12px;flex-wrap:wrap}.brand-mark{display:none}#cleanupTimelineFields{--labels:94px}.cleanupTrackLabel{font-size:11px;padding-left:5px;gap:5px}#previewPlayback{gap:4px}.cleanup-workspace #time{font-size:10px}.ruler-tick:not(:first-child):not(:last-child):nth-child(even){visibility:hidden}}
+
+#cleanupLayer .effect{position:absolute;overflow:hidden;pointer-events:none}
+#cleanupLayer .effect img{display:block;width:100%;height:100%;object-fit:contain}
+#cleanupLayer .blur{backdrop-filter:blur(12px)}#cleanupLayer .cover{background:#000}
+#overlay .caption{background:rgba(0,0,0,.6);padding:.08em .17em;box-decoration-break:clone;-webkit-box-decoration-break:clone}#overlay .caption:empty{display:none}
+</style></head><body>
+<header>
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M7 4v12m6-12v12M2.5 8h4.5m6 0h4.5m-15 4h4.5m6 0h4.5"/></svg></span><div><h1>BaoNghia EditVideo</h1><div class="bar"><small id="filename">Đang mở dự án...</small><small>cre: NVTB &amp; Vmnghia</small></div></div></div>
+  <div class="bar"><button id="cleanupToggle" aria-expanded="false" aria-controls="cleanupPanel cleanupTimelineFields" hidden>Làm sạch video</button><button id="finish">Kết thúc biên tập</button></div>
+</header>
 <main>
-<section class="panel"><h2>Video gốc và phụ đề xem trước</h2><div id="stage"><video id="video" preload="metadata" playsinline></video><div id="mask"></div><div id="overlay"></div></div>
-<div class="bar"><button id="play">Phát / tạm dừng</button><input id="timeline" aria-label="Tua video" type="range" min="0" max="0" step="0.01" value="0"><small id="time">00:00 / 00:00</small></div>
-<div class="bar"><button id="segment">Nghe câu đang chọn</button><button id="context">Nghe thêm ngữ cảnh</button><label><input type="checkbox" id="loop"> Lặp đoạn</label><label>Tốc độ <select id="speed"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option></select></label><label>Âm lượng <input id="volume" type="range" min="0" max="1" step="0.05" value="1" style="width:75px"></label></div>
-<div class="bar"><label><input id="showVi" type="checkbox" checked> Hiện chữ Việt</label><label><input id="cover" type="checkbox"> Che chữ gốc</label><label>Vùng che <input id="coverSize" type="range" min="0" max="40" value="16" style="width:100px"><span id="coverValue">16%</span></label></div><div class="bar"><label>Cỡ chữ <input id="fontSize" type="range" min="18" max="64" value="32" style="width:130px"><span id="fontValue">32</span></label><button id="applyFont">Dùng cỡ chữ khi xuất</button><small id="fontStatus" class="muted"></small></div><small class="muted">Vùng che chỉ để xem trước; tắt để đọc chữ Trung trên phim. Video giữ nguyên âm thanh gốc.</small><p id="videoError" role="alert"></p><div class="bar"><button id="follow">Chọn câu tại vị trí phát</button><small id="nowCue" class="muted"></small></div></section>
-<section class="panel"><div class="bar end"><h2 id="heading">Câu phụ đề</h2><small id="saved"></small></div><div id="details"><small>Tiếng Trung (khớp mốc thời gian)</small><div id="zh"></div><label for="edit">Bản dịch tiếng Việt</label><textarea id="edit" rows="3" placeholder="Sửa bản dịch tại đây"></textarea><div class="timing"><label for="startTime"><small>Bắt đầu</small><input id="startTime" type="text" placeholder="00:00:00,000"><button id="setStart">Lấy vị trí video</button></label><label for="endTime"><small>Kết thúc</small><input id="endTime" type="text" placeholder="00:00:00,000"><button id="setEnd">Lấy vị trí video</button></label></div><div class="bar timelineTools"><button id="addCue">Thêm câu</button><button id="splitCue">Tách câu tại vị trí phát</button><button id="deleteCue" class="danger" disabled>Xóa câu</button><button id="undoDelete" disabled title="Hoàn tác lần xóa gần nhất trước khi lưu thay đổi khác">Hoàn tác xóa</button><button id="seekBack">Lùi 0,1 giây</button><button id="seekForward">Tiến 0,1 giây</button></div></div>
+<section class="panel" id="previewPanel" aria-label="Xem trước video">
+  <h2 id="previewHeading">Video gốc và phụ đề xem trước</h2>
+  <div id="cleanupStageHead" class="editor-head" hidden><div class="bar"><h2>Khung xem trước</h2><span class="editor-tag">NGUỒN</span></div><label>Mô phỏng <select id="cleanupPreview"><option value="">Khung gốc</option><option value="blur">Làm mờ</option><option value="cover">Che kín</option><option value="logo">Mờ + logo</option><option value="overlay">Chỉ chèn ảnh</option></select></label></div>
+  <div id="canvas"><div id="stage"><video id="video" preload="metadata" playsinline></video><div id="cleanupLayer" hidden></div><div id="mask"></div><div id="overlay"><span class="caption"></span></div></div></div>
+  <div class="bar" id="previewPlayback"><button id="play">Phát / tạm dừng</button><input id="timeline" aria-label="Tua video" type="range" min="0" max="0" step="0.01" value="0"><small id="time">00:00 / 00:00</small></div>
+  <div id="cleanupGeometry" class="bar" hidden><span class="geometry-title">Công cụ vùng</span><button id="cleanupDraw" aria-pressed="false">Vẽ vùng</button><button id="cleanupMoveRegion" aria-pressed="false">Kéo vị trí trên video</button><button id="cleanupClearRect">Bỏ vùng</button><small id="cleanupDrawHelp" hidden></small></div>
+  <details id="previewOptions" open><summary id="previewSettings">Tùy chọn phát và chữ Việt</summary>
+<div class="bar"><button id="segment">Nghe câu đang chọn</button><button id="context">Nghe thêm ngữ cảnh</button><label><input type="checkbox" id="loop"> Lặp đoạn</label><label>Tốc độ xem <select id="speed"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="0.9">0.9x</option><option value="1" selected>1x</option><option value="1.1">1.1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option><option value="2.5">2.5x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select></label><label>Âm lượng <input id="volume" type="range" min="0" max="1" step="0.05" value="1" style="width:75px"></label></div>
+<div class="bar"><label><input id="showVi" type="checkbox" checked> Hiện chữ Việt</label><label><input id="cover" type="checkbox"> Dải đen đáy (tùy chọn)</label><label>Vùng che <input id="coverSize" type="range" min="0" max="40" value="16" style="width:100px"><span id="coverValue">16%</span></label></div><div class="bar"><label>Cỡ chữ <input id="fontSize" type="range" min="18" max="64" value="32" style="width:130px"><span id="fontValue">32</span></label><button id="applyFont">Dùng cỡ chữ khi xuất</button><small id="fontStatus" class="muted"></small></div><small class="muted">Vùng che chỉ để xem trước; tắt để đọc chữ Trung trên phim. Video giữ nguyên âm thanh gốc.</small><div class="bar"><button id="follow">Chọn câu tại vị trí phát</button><small id="nowCue" class="muted"></small><button id="dubPreview">Tạo giọng Việt cho câu</button><button id="dubStop" hidden disabled>Dừng giọng thử</button></div>
+<div id="dubPlayer" hidden><small id="dubStatus" role="status"></small><audio id="dubAudio" controls preload="none" hidden></audio></div>
+  </details>
+  <p id="videoError" role="alert"></p>
+</section>
+<section class="panel" id="inspectorPanel" aria-label="Bảng chỉnh sửa">
+<div id="inspectorBody">
+  <div class="editor-head" id="cleanupInspectorHead" hidden><h2>Bảng chỉnh sửa</h2><span class="editor-tag">LÀM SẠCH VIDEO</span></div>
+  <div id="cleanupTabs" class="bar" role="tablist" aria-label="Bảng chỉnh sửa" hidden>
+    <button id="effectsTab" role="tab" aria-controls="cleanupPanel" aria-selected="true">Hiệu ứng</button>
+    <button id="assetsTab" role="tab" aria-controls="cleanupAssets" aria-selected="false" tabindex="-1">Tài nguyên</button>
+    <button id="subtitlesTab" role="tab" aria-controls="subtitlePanel" aria-selected="false" tabindex="-1">Phụ đề</button>
+  </div>
+  <section id="cleanupPanel" role="tabpanel" aria-labelledby="effectsTab" hidden>
+  <div id="cleanupSelection"><div class="bar"><p id="cleanupItemStatus"></p><button id="cleanupBrowse" aria-controls="cleanupScanFields">Quét / danh sách</button></div><small id="cleanupSummary" role="status"></small></div>
+  <p id="cleanupHelp" hidden></p>
+  <fieldset id="cleanupEditFields"><legend>Khoảng hiệu ứng</legend>
+    <div class="timing cleanup-fields">
+      <label>Mốc đầu<input id="cleanupStart" type="text" placeholder="00:00:00,000"><button id="cleanupTakeStart">Lấy mốc hiện tại</button></label>
+      <label>Mốc cuối<input id="cleanupEnd" type="text" placeholder="00:00:00,000"><button id="cleanupTakeEnd">Lấy mốc hiện tại</button></label>
+      <label>Loại mục<select id="cleanupKind"><option value="content">Nội dung cần che</option><option value="logo">Logo</option><option value="text">Chữ trên hình</option><option value="ad">Nghi quảng cáo</option><option value="map">Khung gần mẫu bản đồ</option></select></label>
+    </div>
+    <div class="bar cleanup-actions"><button id="cleanupAdd">Thêm mục thủ công</button><button id="cleanupEdit">Lưu chỉnh sửa mục</button></div>
+    <div id="cleanupImageTools" hidden>
+      <p id="cleanupImageHint" class="muted"></p>
+      <div class="bar cleanup-actions"><button id="cleanupAddImage" class="primary" aria-describedby="cleanupImageHint" disabled>Chèn ảnh đã chọn</button></div>
+    </div>
+  </fieldset>
+  <fieldset id="cleanupActions"><legend>Áp dụng cho mục đã đánh dấu</legend>
+    <p id="cleanupApprovalHint" class="muted" hidden>Lưu chỉnh sửa mục đang xem trước khi duyệt phạm vi mới.</p>
+    <div class="bar cleanup-actions" id="cleanupApprove"><button id="cleanupBlur" class="primary" data-action="blur">Tự làm mờ</button><button id="cleanupCover" data-action="cover">Che kín</button><button id="cleanupCut" class="danger" data-action="cut">Tự cắt bỏ</button><button id="cleanupReplace" data-action="logo">Thay bằng logo của tôi</button><button id="cleanupOverlay" data-action="overlay">Chèn ảnh của tôi</button></div>
+    <div class="bar cleanup-actions"><button id="cleanupSkip">Bỏ qua mục</button><button id="cleanupReopen">Đưa về chờ duyệt</button></div>
+    <small class="muted">Chỉ mục đã duyệt được dùng khi xuất. Mô phỏng một vùng, không cắt lúc xem.</small>
+  </fieldset>
+  <fieldset id="cleanupScanFields"><legend>Quét đề xuất</legend>
+    <div class="bar"><button id="cleanupScanAll">Quét toàn phim</button><button id="cleanupScanRange">Quét khoảng đã nhập</button><button id="cleanupStop" disabled>Dừng quét</button></div>
+    <p id="cleanupProgress" class="muted" role="status"></p><p id="cleanupWarnings"></p>
+  </fieldset>
+  <ul id="cleanupItems" aria-label="Các mục làm sạch"></ul>
+  <div class="bar"><button id="cleanupPrev">Trang trước</button><small id="cleanupPage"></small><button id="cleanupNext">Trang sau</button></div>
+  <div id="cleanupEvidenceTools">
+    <div class="bar cleanup-actions" id="cleanupSamples" hidden><button id="cleanupBefore">Mẫu trước</button><button id="cleanupAt">Bằng chứng</button><button id="cleanupAfter">Mẫu sau</button></div>
+    <img id="cleanupEvidence" alt="Khung hình gốc tại mốc bằng chứng" hidden>
+  </div>
+  </section>
+  <section id="cleanupAssets" role="tabpanel" aria-labelledby="assetsTab" hidden>
+    <fieldset><legend>Ảnh riêng cho timeline</legend>
+      <label class="file">Tải ảnh chèn riêng (PNG/JPEG)<input id="cleanupImageUpload" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" disabled></label>
+      <label class="file">Ảnh chèn trên timeline<select id="cleanupImagePicker" disabled><option value="">Chưa có ảnh</option></select></label>
+      <img id="cleanupImagePreview" alt="Xem trước ảnh chèn đã chọn" hidden>
+      <p class="muted">Chọn ảnh → Tạo khoảng mới → Vẽ vùng → Chèn ảnh đã chọn. Các khoảng có thể chồng nhau.</p>
+    </fieldset>
+    <fieldset><legend>Logo dùng chung và mẫu quét</legend>
+      <label class="file">Logo dùng chung (PNG/JPEG)<input id="cleanupLogo" type="file" accept="image/png,image/jpeg"></label>
+      <img id="cleanupAssetPreview" alt="Logo dùng chung đang dùng" hidden>
+      <label class="file">Mẫu bản đồ toàn khung (PNG/JPEG)<input id="cleanupMap" type="file" accept="image/png,image/jpeg"></label>
+      <p id="cleanupAssetsStatus" class="muted"></p>
+    </fieldset>
+    <div id="cleanupImportRow" class="bar" hidden><label>Bản dịch cùng dự án <select id="cleanupPrevious"></select></label><button id="cleanupImport">Nhập các mục đã duyệt</button></div>
+  </section>
+<section id="subtitlePanel"><div class="bar end"><h2 id="heading">Câu phụ đề</h2><small id="saved"></small></div><div id="details"><small>Tiếng Trung (khớp mốc thời gian)</small><div id="zh"></div><label for="edit">Bản dịch tiếng Việt</label><textarea id="edit" rows="3" placeholder="Sửa bản dịch tại đây"></textarea><div class="timing"><label for="startTime"><small>Bắt đầu</small><input id="startTime" type="text" placeholder="00:00:00,000"><button id="setStart">Lấy vị trí video</button></label><label for="endTime"><small>Kết thúc</small><input id="endTime" type="text" placeholder="00:00:00,000"><button id="setEnd">Lấy vị trí video</button></label></div><div class="bar timelineTools"><button id="addCue">Thêm câu</button><button id="splitCue">Tách câu tại vị trí phát</button><button id="deleteCue" class="danger" disabled>Xóa câu</button><button id="undoDelete" disabled title="Hoàn tác lần xóa gần nhất trước khi lưu thay đổi khác">Hoàn tác xóa</button><button id="seekBack">Lùi 0,1 giây</button><button id="seekForward">Tiến 0,1 giây</button></div></div>
 <div class="bar"><button id="prev">Câu trước</button><button id="next">Câu tiếp</button><span class="grow"></span><button id="save">Lưu câu</button><button id="saveNext" class="primary">Lưu và câu tiếp</button></div><small>Ctrl+S: lưu · Ctrl+Enter: lưu và chuyển câu</small><p id="status" role="status" class="muted"></p>
 <div class="bar"><input type="search" id="search" placeholder="Tìm số câu, tiếng Trung, tiếng Việt" aria-label="Tìm phụ đề"><label><input id="errors" type="checkbox"> Chỉ câu lỗi</label></div><div id="list" aria-label="Danh sách phụ đề"></div></section>
+  <p id="cleanupMessage" role="status" hidden></p>
+</div>
+</section>
+<section id="cleanupTimelineFields" class="panel" aria-labelledby="cleanupTimelineTitle" hidden>
+  <div class="timeline-head">
+    <div class="bar"><h2 id="cleanupTimelineTitle">Timeline hiệu ứng</h2><span class="editor-tag">THỜI GIAN GỐC</span></div>
+    <div class="bar" role="group" aria-label="Công cụ timeline"><button id="cleanupNew">Tạo khoảng mới</button><button id="cleanupWhole">Toàn bộ video</button><button id="cleanupDirectCut" class="danger" disabled>Cắt khoảng này</button><button id="cleanupCenter">Đến vị trí phát</button><label>Thu phóng <select id="cleanupZoom"><option value="0">Toàn phim</option><option value="60000">60 giây</option><option value="10000">10 giây</option><option value="2000">2 giây</option></select></label></div>
+  </div>
+  <div id="cleanupTimelineBody">
+    <div class="cleanupTrack cleanupTimelineStatic"><span class="cleanupTrackLabel">Thước thời gian</span><div id="cleanupRuler" tabindex="0" aria-label="Tua trên timeline hiệu ứng"><div id="cleanupTicks" aria-hidden="true"></div></div></div>
+    <div id="cleanupTracks" aria-label="Các làn theo thời gian video gốc"></div>
+    <div class="cleanupTrack cleanupTimelineStatic" data-track="trim"><span class="cleanupTrackLabel">Chỉnh khoảng</span><div id="cleanupTrimLane"><span id="cleanupTrimBlock" hidden></span><button id="cleanupTrimStart" class="cleanupHandle" aria-label="Kéo mốc đầu" hidden></button><button id="cleanupTrimEnd" class="cleanupHandle" aria-label="Kéo mốc cuối" hidden></button></div></div>
+    <div id="cleanupPlayhead" aria-hidden="true" hidden><span id="cleanupPlayheadLine"></span></div>
+  </div>
+  <div class="timeline-note"><small id="cleanupTrimRange">Chọn một đoạn để chỉnh hoặc nhập mốc cho mục mới.</small><small>Bấm thước để tua · Kéo mép hoặc dùng ← / → (0,1 giây) · Hiệu ứng trên trang hiện tại</small></div>
+</section>
 </main>
 <dialog id="timelineDialog"><h2 id="dialogTitle">Thêm câu</h2><p id="dialogHint" class="muted"></p><div id="insertFields"><div class="timing"><label>Bắt đầu<input id="insertStart" type="text"></label><label>Kết thúc<input id="insertEnd" type="text"></label></div><label for="insertText">Phụ đề tiếng Việt</label><textarea id="insertText" rows="3"></textarea></div><div id="splitFields" hidden><label for="splitAt">Mốc tách</label><input id="splitAt" type="text"><label for="splitLeft">Câu trước mốc tách</label><textarea id="splitLeft" rows="2"></textarea><label for="splitRight">Câu sau mốc tách</label><textarea id="splitRight" rows="2"></textarea></div><p id="dialogError" role="alert"></p><div class="bar"><span class="grow"></span><button id="dialogCancel">Hủy</button><button id="dialogSave" class="primary">Lưu</button></div></dialog>
 <script>
@@ -34,18 +200,18 @@ function findActive(t){for(let i=cues.length-1;i>=0;i--){if(cues[i].start<=t&&t<
 function visible(i){const c=cues[i],q=$('search').value.trim().toLowerCase();return (!$('errors').checked||c.issue)&&(!q||[String(i+1),fmt(c.start),c.zh,c.text].join(' ').toLowerCase().includes(q))}
 function highlight(scroll=false){for(const row of $('list').children){const i=Number(row.dataset.i);row.classList.toggle('selected',i===selected);row.classList.toggle('playing',i===active);if(scroll&&i===selected)row.scrollIntoView({block:'nearest'})}}
 function list(scroll=false){const fragment=document.createDocumentFragment();cues.forEach((c,i)=>{if(!visible(i))return;const row=document.createElement('button');row.className='cue';row.dataset.i=i;for(const [j,text] of [String(i+1),fmt(c.start),c.text].entries()){const span=document.createElement('span');span.textContent=text;if(j===2&&c.issue)span.className='issue';row.append(span)}row.addEventListener('click',()=>select(i));fragment.append(row)});$('list').replaceChildren(fragment);highlight(scroll)}
-function tick(){if(!loaded||closed)return;const t=v.currentTime||0;if(segment&&t>=segment.end&&!v.paused){if($('loop').checked){v.currentTime=segment.start}else{v.pause();segment=null}}const next=findActive(v.currentTime||0);if(next!==active){active=next;highlight();$('nowCue').textContent=active<0?'Không có phụ đề tại vị trí này':'Đang phát câu '+(active+1)}const texts=[];for(let i=0;i<cues.length;i++){const c=cues[i];if(c.start<=v.currentTime&&v.currentTime<c.end)texts.push(i===selected?edit.value:c.text)}const overlay=$('showVi').checked?texts.join('\n'):'';if($('overlay').textContent!==overlay)$('overlay').textContent=overlay;$('timeline').value=String(v.currentTime||0);$('time').textContent=stamp(v.currentTime)+' / '+fmt(v.duration);$('play').textContent=v.paused?'Phát':'Tạm dừng'}
+function tick(){if(!loaded||closed)return;const t=v.currentTime||0;if(segment&&t>=segment.end&&!v.paused){if($('loop').checked){v.currentTime=segment.start}else{v.pause();segment=null}}const next=findActive(v.currentTime||0);if(next!==active){active=next;highlight();$('nowCue').textContent=active<0?'Không có phụ đề tại vị trí này':'Đang phát câu '+(active+1)}const texts=[];for(let i=0;i<cues.length;i++){const c=cues[i];if(c.start<=v.currentTime&&v.currentTime<c.end)texts.push(i===selected?edit.value:c.text)}const overlay=$('showVi').checked?texts.join('\n'):'';const caption=$('overlay').firstElementChild;if(caption.textContent!==overlay)caption.textContent=overlay;$('timeline').value=String(v.currentTime||0);$('time').textContent=stamp(v.currentTime)+' / '+fmt(v.duration);$('play').textContent=v.paused?'Phát':'Tạm dừng'}
 function frame(){if(closed)return;tick();requestAnimationFrame(frame)}
 function seek(t){if(!Number.isFinite(v.duration)){pendingSeek=t;return}v.currentTime=Math.max(0,Math.min(t,v.duration));tick()}
 function discard(){return !dirty()||window.confirm('Câu hiện tại chưa lưu. Bỏ thay đổi?')}
-function select(i,force=false,keepTime=false){if(!loaded||closed||saving||i<0||i>=cues.length)return false;if(!force&&i===selected){if(!keepTime){segment=null;v.pause();seek(cues[i].start)}return true}if(!force&&!discard())return false;selected=i;const c=cues[i];segment=null;v.pause();$('heading').textContent='Câu '+(i+1)+' / '+cues.length+' | '+stamp(c.start)+' – '+stamp(c.end);$('zh').textContent=c.zh||'Không có câu Trung khớp chính xác. Hãy đối chiếu phim gốc.';edit.value=c.text;startTime.value=stamp(c.start);endTime.value=stamp(c.end);if(!keepTime)seek(c.start+Math.min(.03,(c.end-c.start)/2));highlight(true);status('');return true}
+function select(i,force=false,keepTime=false){if(!loaded||closed||saving||i<0||i>=cues.length)return false;if(!force&&i===selected){if(!keepTime){segment=null;v.pause();seek(cues[i].start)}return true}if(!force&&!discard())return false;selected=i;const c=cues[i];segment=null;v.pause();$('heading').textContent='Câu '+(i+1)+' / '+cues.length+' | '+stamp(c.start)+' – '+stamp(c.end);$('zh').textContent=c.zh||'Không có câu Trung khớp chính xác. Hãy đối chiếu phim gốc.';edit.value=c.text;startTime.value=stamp(c.start);endTime.value=stamp(c.end);if(!keepTime)seek(c.start+Math.min(.03,(c.end-c.start)/2));highlight(!document.querySelector('main').classList.contains('cleanup-workspace'));status('');document.dispatchEvent(new Event('review-cue-selected'));return true}
 function play(){if(closed||!loaded)return;v.play().catch(e=>{$('videoError').textContent='Không phát được video: '+e.message})}
 function playSegment(context){if(selected<0||closed)return;const c=cues[selected],padding=context?2:.15;segment={start:Math.max(0,c.start-padding),end:Math.min(Number.isFinite(v.duration)?v.duration:c.end+padding,c.end+padding)};seek(segment.start);play()}
 function move(step,force=false){let i=selected+step;while(i>=0&&i<cues.length&&!visible(i))i+=step;if(i>=0&&i<cues.length)select(i,force);else status('Đã hết câu theo bộ lọc.')}
 function deletionControls(){$('deleteCue').disabled=saving||closed||selected<0||cues.length<=1;$('undoDelete').disabled=saving||closed||!deleted}
 function busy(on){saving=on;for(const id of ['save','saveNext','prev','next','finish','follow','edit','startTime','endTime','setStart','setEnd','addCue','splitCue','dialogSave','dialogCancel','applyFont'])$(id).disabled=on||closed;deletionControls()}
 function updateCount(n){savedCount=n;$('saved').textContent='Đã lưu '+savedCount+' lượt sửa'}
-function applyTimeline(data,keepTime=false){cues=data.cues;deleted=data.deleted;updateCount(data.saved);selected=-1;active=-2;list();if(!visible(data.selected)){$('search').value='';$('errors').checked=false;list()}select(data.selected,true,keepTime);deletionControls();tick()}
+function applyTimeline(data,keepTime=false){cues=data.cues;deleted=data.deleted;updateCount(data.saved);selected=-1;active=-2;list();if(!visible(data.selected)){$('search').value='';$('errors').checked=false;list()}select(data.selected,true,keepTime);deletionControls();document.dispatchEvent(new Event('review-cues-updated'));tick()}
 function pauseAt(){segment=null;v.pause();return v.currentTime}
 function nudge(seconds){pauseAt();seek(v.currentTime+seconds)}
 $('seekBack').onclick=()=>nudge(-.1);$('seekForward').onclick=()=>nudge(.1);
@@ -95,11 +261,49 @@ $('undoDelete').onclick=async()=>{
 $('dialogCancel').onclick=()=>modal.close();modal.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
 $('dialogSave').onclick=async()=>{if(saving||!dialogOp)return;busy(true);$('dialogError').textContent='';try{const payload=dialogOp==='insert'?{operation:'insert',start:parseMs($('insertStart').value),end:parseMs($('insertEnd').value),text:$('insertText').value}:{operation:'split',index:selected,at:parseMs($('splitAt').value),left:$('splitLeft').value,right:$('splitRight').value};const data=await post('timeline',{...payload,revision:savedCount});modal.close();busy(false);applyTimeline(data);status(dialogOp==='split'?'Đã tách câu và lưu SRT.':'Đã thêm câu và lưu SRT.')}catch(e){$('dialogError').textContent=e.message}finally{busy(false)}};
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw new Error(result.error||'Không thể kết nối ứng dụng.');return result}
-async function save(next=false){if(saving||closed||selected<0||modal.open)return;const i=selected;if(!normalized(edit.value)){status('Phụ đề không được để trống.',true);return}busy(true);try{const times=draftTimes();if(timingChanged()){const data=await post('timeline',{operation:'retime',index:i,...times,text:edit.value,revision:savedCount});busy(false);applyTimeline(data)}else{const data=await post('save',{index:i,text:edit.value,expected:cues[i].text,revision:savedCount});cues[i].text=data.text;cues[i].issue=data.issue;edit.value=data.text;if(data.saved!==savedCount)deleted=null;updateCount(data.saved);list(true);busy(false)}const savedIndex=selected;if(next)move(1,true);status('Đã lưu câu '+(savedIndex+1)+' vào edited.vi.srt.')}catch(e){status(e.message,true)}finally{busy(false)}}
+const dubAudio=$('dubAudio'), dubPreview=$('dubPreview'), dubStop=$('dubStop'), dubStatus=$('dubStatus');
+let dubGeneration=0, dubPending=false;
+function clearDub(){dubAudio.pause();dubAudio.removeAttribute('src');dubAudio.load();dubAudio.hidden=true}
+async function stopDub(){
+    ++dubGeneration;clearDub();dubPending=false;dubPreview.disabled=true;dubStop.disabled=true;dubStop.hidden=true;
+    try{await post('dub/stop',{});dubStatus.textContent='Đã dừng nghe thử.'}
+    catch(e){dubStatus.textContent=e.message}
+    finally{if(!closed)dubPreview.disabled=false}
+}
+dubStop.onclick=stopDub;
+dubAudio.addEventListener('play',()=>v.pause());
+v.addEventListener('play',()=>dubAudio.pause());
+document.addEventListener('review-cue-selected',()=>{if(dubPending||!dubAudio.hidden)void stopDub()});
+document.addEventListener('review-cues-updated',()=>{if(dubPending||!dubAudio.hidden)void stopDub()});
+dubPreview.onclick=async()=>{
+    if(selected<0||closed||saving||dubPending)return;
+    $('dubPlayer').hidden=false;
+    if(dirty()){dubStatus.textContent='Lưu câu đang sửa trước khi tạo giọng.';return}
+    const request=++dubGeneration;
+    v.pause();clearDub();dubPending=true;dubStop.hidden=false;dubStop.disabled=false;
+    dubPreview.disabled=true;dubStatus.textContent='Đang tạo giọng Việt bằng OmniVoice trên máy…';
+    try{
+        const data=await post('dub/preview',{index:selected,revision:savedCount});
+        if(closed||request!==dubGeneration)return;
+        dubAudio.src=data.audio;dubAudio.hidden=false;
+        dubStatus.textContent='Giọng thử của câu đã lưu (không thay âm thanh trong bản xuất).';
+        try{await dubAudio.play()}catch(e){if(request===dubGeneration&&!closed)dubStatus.textContent='Đã tạo giọng. Bấm Phát trên thanh âm thanh để nghe.'}
+    }catch(e){if(request===dubGeneration&&!closed)dubStatus.textContent=e.message}
+    finally{if(request===dubGeneration&&!closed){dubPending=false;dubPreview.disabled=false;dubStop.disabled=dubAudio.hidden}}
+};
+dubAudio.addEventListener('error',()=>{if(!dubAudio.hidden&&!closed)dubStatus.textContent='Không phát được WAV thử. Hãy tạo lại giọng và kiểm tra thiết bị âm thanh.'});
+async function save(next=false){if(saving||closed||selected<0||modal.open)return;const i=selected;if(!normalized(edit.value)){status('Phụ đề không được để trống.',true);return}busy(true);try{const times=draftTimes();if(timingChanged()){const data=await post('timeline',{operation:'retime',index:i,...times,text:edit.value,revision:savedCount});busy(false);applyTimeline(data)}else{const data=await post('save',{index:i,text:edit.value,expected:cues[i].text,revision:savedCount});cues[i].text=data.text;cues[i].issue=data.issue;edit.value=data.text;if(data.saved!==savedCount)deleted=null;updateCount(data.saved);list(!document.querySelector('main').classList.contains('cleanup-workspace'));document.dispatchEvent(new Event('review-cues-updated'));busy(false)}const savedIndex=selected;if(next)move(1,true);status('Đã lưu câu '+(savedIndex+1)+' vào edited.vi.srt.')}catch(e){status(e.message,true)}finally{busy(false)}}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('save').onclick=()=>save();$('saveNext').onclick=()=>save(true);$('search').oninput=()=>list();$('errors').onchange=()=>list();$('segment').onclick=()=>playSegment(false);$('context').onclick=()=>playSegment(true);$('play').onclick=()=>{segment=null;v.paused?play():v.pause()};$('speed').onchange=e=>v.playbackRate=Number(e.target.value);$('volume').oninput=e=>v.volume=Number(e.target.value);$('timeline').oninput=e=>{segment=null;seek(Number(e.target.value))};$('follow').onclick=()=>{if(active>=0)select(active,false,true);else status('Vị trí phát không có câu phụ đề.')};
 function mask(){const n=$('coverSize').value;$('coverValue').textContent=n+'%';$('mask').style.height=n+'%';$('mask').style.display=$('cover').checked?'block':'none'}$('cover').onchange=mask;$('coverSize').oninput=mask;
 v.addEventListener('loadedmetadata',()=>{if(closed)return;$('timeline').max=String(v.duration);if(v.videoHeight)$('stage').style.setProperty('--ratio',v.videoWidth/v.videoHeight);fontPreview();if(pendingSeek!==null){const t=pendingSeek;pendingSeek=null;seek(t)}tick()});v.addEventListener('ended',()=>{if(segment&&$('loop').checked){seek(segment.start);play()}else segment=null});v.addEventListener('error',()=>{if(closed)return;$('videoError').textContent='Trình duyệt không đọc được định dạng/codec video này. Hãy dùng bản MP4 H.264 + AAC cùng timeline; vẫn có thể sửa SRT tại đây.'});
-window.addEventListener('beforeunload',e=>{if(!closed&&(dirty()||saving||modal.open)){e.preventDefault();e.returnValue=''}});document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key.toLowerCase()==='s'||e.key==='Enter')){e.preventDefault();save(e.key==='Enter')}});
-$('finish').onclick=async()=>{if(saving||!discard())return;busy(true);try{await post('finish',{});closed=true;segment=null;fontObserver.disconnect();v.pause();document.querySelector('main').replaceChildren(Object.assign(document.createElement('p'),{textContent:'Đã kết thúc phiên. Quay lại Vietsub Studio; có thể đóng tab này.'}));$('finish').disabled=true}catch(e){busy(false);status(e.message,true)}};
+window.addEventListener('beforeunload',e=>{if(!closed&&(dirty()||saving||modal.open)){e.preventDefault();e.returnValue=''}});document.addEventListener('keydown',e=>{
+    if(!e.ctrlKey||(e.key.toLowerCase()!=='s'&&e.key!=='Enter'))return;
+    e.preventDefault();
+    if(closed)return;
+    const subtitles=$('subtitlePanel');
+    if(document.querySelector('main').classList.contains('cleanup-workspace')&&(subtitles.hidden||!subtitles.contains(e.target)))return;
+    save(e.key==='Enter');
+});
+$('finish').onclick=async()=>{if(saving||!discard())return;busy(true);try{await post('finish',{});closed=true;segment=null;++dubGeneration;clearDub();fontObserver.disconnect();v.pause();document.querySelector('main').replaceChildren(Object.assign(document.createElement('p'),{textContent:'Đã kết thúc phiên. Quay lại Vietsub Studio; có thể đóng tab này.'}));$('finish').disabled=true}catch(e){busy(false);status(e.message,true)}};
 (async()=>{try{const r=await fetch('state');if(!r.ok)throw Error('Không thể mở phiên.');const state=await r.json();cues=state.cues;deleted=state.deleted;duration=state.duration;updateCount(state.saved);loaded=true;$('filename').textContent=state.name;$('coverSize').value=state.cover;$('fontSize').value=state.font_size;fontPreview();mask();list();select(state.selected,true);deletionControls();v.src='video';requestAnimationFrame(frame)}catch(e){status(e.message,true)}})();
-</script></body></html>
+</script><!-- cleanup-script --></body></html>

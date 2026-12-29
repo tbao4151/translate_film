@@ -1,0 +1,422 @@
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from video_edit_project import EffectBlock, Media, Project
+
+
+class TimedEffectTest(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.manifest = Path(folder) / 'timeline.json'
+        self.project = Project(self.manifest)
+
+    def test_add_exposes_an_immutable_block_with_full_strength_by_default(self):
+        identifier = self.project.add_effect(100, 300, 'mono')
+        self.assertIsInstance(identifier, str)
+        self.assertTrue(identifier)
+        block = EffectBlock(identifier, 100, 300, 'mono')
+        self.assertEqual(block.strength, 100)
+        self.assertEqual(self.project.effects, (block,))
+        with self.assertRaises(FrozenInstanceError):
+            self.project.effects[0].start_ms = 50
+
+    def test_single_lane_allows_touching_blocks_and_rejects_overlap(self):
+        project = self.project
+        later = project.add_effect(200, 300, 'blur', 0)
+        earlier = project.add_effect(0, 200, 'cool', 38)
+        self.assertEqual([block.id for block in project.effects], [earlier, later])
+        for args in ((190, 210, 'warm'), (210, 299, 'mono'), (0, 300, 'mono')):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                project.add_effect(*args)
+        with self.assertRaises(ValueError):
+            project.update_effect(later, 199, 350, 'blur', 0)
+        self.assertEqual([(b.start_ms, b.end_ms, b.strength) for b in project.effects],
+                         [(0, 200, 38), (200, 300, 0)])
+
+    def test_invalid_block_attributes_leave_history_empty(self):
+        for args in ((-1, 100, 'mono'), (100, 100, 'mono'), (100, 99, 'mono'),
+                     (False, 100, 'mono'), (0, True, 'mono'), (0, 100.0, 'mono'),
+                     (0, 100, 'none'), (0, 100, 'unknown'), (0, 100, 'blur', -1),
+                     (0, 100, 'blur', 101), (0, 100, 'blur', True)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.project.add_effect(*args)
+        self.assertEqual(self.project.effects, ())
+        self.assertFalse(self.project.undo())
+
+    def test_absolute_effect_times_are_limited_to_signed_32_bit_milliseconds(self):
+        max_end = 2**31 - 1
+        project = self.project
+        identifier = project.add_effect(max_end - 1, max_end, 'mono')
+        with self.assertRaises(ValueError):
+            project.add_effect(max_end, max_end + 1, 'mono')
+        with self.assertRaises(ValueError):
+            project.update_effect(identifier, max_end - 1, max_end + 1, 'mono')
+        project.save()
+        self.assertEqual(Project(self.manifest).effects[0].end_ms, max_end)
+        data = json.loads(self.manifest.read_text(encoding='utf-8'))
+        data['effects'][0]['end_ms'] = max_end + 1
+        self._assert_invalid_manifest(data)
+
+    def test_undo_restores_remove_update_and_add_one_edit_at_a_time(self):
+        project = self.project
+        identifier = project.add_effect(100, 200, 'mono')
+        original = project.effects
+        project.update_effect(identifier, 0, 350, 'blur', 25)
+        project.update_effect(identifier, 0, 350, 'blur', 25)
+        with self.assertRaises(ValueError):
+            project.update_effect(identifier, False, 350, 'blur', 25)
+        updated = project.effects
+        self.assertEqual(updated, (EffectBlock(identifier, 0, 350, 'blur', 25),))
+        project.remove_effect(identifier)
+        with self.assertRaises(ValueError):
+            project.remove_effect(identifier)
+        with self.assertRaises(ValueError):
+            project.update_effect(identifier, 0, 350, 'blur', 25)
+        self.assertEqual(project.effects, ())
+        self.assertTrue(project.undo())
+        self.assertEqual(project.effects, updated)
+        self.assertTrue(project.undo())
+        self.assertEqual(project.effects, original)
+        self.assertTrue(project.undo())
+        self.assertEqual(project.effects, ())
+        self.assertFalse(project.undo())
+
+    def test_clip_edits_keep_absolute_blocks_past_the_new_end(self):
+        project = self.project
+        media = project.add_video(Media(self.manifest.with_suffix('.mp4'), 1000))
+        left = project.append(media)
+        right = project.append(media)
+        identifier = project.add_effect(1300, 1750, 'warm', 65)
+        original = project.effects
+        project.split(left, 100)
+        project.move(right, 0)
+        project.trim(right, 0, 200)
+        self.assertEqual(project.duration_ms, 1200)
+        self.assertEqual(project.effects, original)
+        self.assertTrue(project.undo())
+        self.assertEqual(project.duration_ms, 2000)
+        self.assertEqual(project.effects, original)
+        project.trim(right, 0, 200)
+        project.update_effect(identifier, 1100, 1400, 'warm', 65)
+        self.assertEqual((project.effects[0].start_ms, project.effects[0].end_ms), (1100, 1400))
+
+    def test_v4_round_trip_preserves_both_types_of_effect_and_out_of_bounds_end(self):
+        project = self.project
+        clip = project.append(project.add_video(Media(self.manifest.with_suffix('.mp4'), 1000)))
+        project.set_effect(clip, 'cool', 37)
+        identifier = project.add_effect(250, 800, 'warm', 65)
+        project.trim(clip, 0, 500)
+        project.save()
+        data = json.loads(self.manifest.read_text(encoding='utf-8'))
+        self.assertEqual(data['version'], 4)
+        self.assertEqual(data['effects'], [
+            {'id': identifier, 'start_ms': 250, 'end_ms': 800, 'effect': 'warm', 'strength': 65},
+        ])
+        reopened = Project(self.manifest)
+        self.assertEqual(reopened.effects, (EffectBlock(identifier, 250, 800, 'warm', 65),))
+        self.assertEqual((reopened.clips[0].effect, reopened.clips[0].effect_strength), ('cool', 37))
+        self.assertEqual(reopened.duration_ms, 500)
+        self.assertFalse(reopened.undo())
+
+    def test_v1_to_v3_open_without_blocks_and_preserve_clip_effects_on_resave(self):
+        media = {'a': {'path': str(self.manifest.with_suffix('.mp4')), 'duration_ms': 1000}}
+        clip = {'id': 'b', 'media_id': 'a', 'in_ms': 0, 'out_ms': 1000}
+        legacy_fields = (({}, ('none', 100)), ({'effect': 'mono'}, ('mono', 100)),
+                         ({'effect': 'blur', 'effect_strength': 37}, ('blur', 37)))
+        for version, (fields, expected) in enumerate(legacy_fields, 1):
+            with self.subTest(version=version):
+                self.manifest.write_text(json.dumps({
+                    'version': version, 'media': media, 'clips': [{**clip, **fields}],
+                }), encoding='utf-8')
+                project = Project(self.manifest)
+                self.assertEqual(project.effects, ())
+                project.save()
+                reopened = Project(self.manifest)
+                self.assertEqual(json.loads(self.manifest.read_text(encoding='utf-8'))['version'], 4)
+                self.assertEqual(reopened.effects, ())
+                self.assertEqual((reopened.clips[0].effect, reopened.clips[0].effect_strength), expected)
+
+    def test_v4_rejects_invalid_block_data_without_changing_manifest(self):
+        base = {'version': 4, 'media': {'a': {'path': str(self.manifest.with_suffix('.mp4')),
+                                            'duration_ms': 1000}},
+                'clips': [{'id': 'b', 'media_id': 'a', 'in_ms': 0, 'out_ms': 1000}]}
+        block = {'id': 'c', 'start_ms': 100, 'end_ms': 200, 'effect': 'blur'}
+        adjacent = {**block, 'id': 'd', 'start_ms': 200, 'end_ms': 300, 'strength': 5}
+        self.manifest.write_text(json.dumps({**base, 'effects': [adjacent, block]}), encoding='utf-8')
+        self.assertEqual([(b.id, b.strength) for b in Project(self.manifest).effects], [('c', 100), ('d', 5)])
+        invalid_lanes = (None, {}, [None], [{**block, 'id': ' '}], [{**block, 'id': 'a'}],
+                         [{**block, 'id': 'b'}], [{**block, 'start_ms': True}],
+                         [{**block, 'end_ms': 100}], [{**block, 'effect': 'none'}],
+                         [{**block, 'strength': 101}], [block, {**block, 'id': 'd', 'start_ms': 199}],
+                         [block, {**block, 'start_ms': 200, 'end_ms': 300}])
+        for effects in invalid_lanes:
+            with self.subTest(effects=effects):
+                self._assert_invalid_manifest({**base, 'effects': effects})
+        self._assert_invalid_manifest(base)
+
+    def _assert_invalid_manifest(self, data):
+        payload = json.dumps(data)
+        self.manifest.write_text(payload, encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'timeline'):
+            Project(self.manifest)
+        self.assertEqual(self.manifest.read_text(encoding='utf-8'), payload)
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Cần FFmpeg và FFprobe.')
+class VideoTimelineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        assets = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(assets.cleanup)
+        cls.first = Path(assets.name) / 'Cảnh đầu.mp4'
+        cls.second = Path(assets.name) / 'Cảnh sau.mp4'
+        for path, color, duration in [(cls.first, 'blue', 3), (cls.second, 'red', 2)]:
+            subprocess.run(
+                ['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                 f'color={color}:s=64x48:r=25:d={duration}', '-c:v', 'mpeg4', str(path)],
+                check=True, capture_output=True, timeout=15,
+            )
+
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.manifest = Path(folder) / 'revision' / 'video-edit' / 'timeline.json'
+
+    def test_appending_two_local_assets_keeps_sources_and_project_directory_untouched(self):
+        before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in (self.first, self.second)]
+        project = Project(self.manifest)
+        self.assertEqual((project.media, tuple(project.clips), project.duration_ms), ({}, (), 0))
+        first = project.import_video(self.first)
+        second = project.import_video(self.second)
+        left = project.append(first)
+        right = project.append(second)
+        self.assertEqual(len({first, second, left, right}), 4)
+        self.assertEqual(project.media[first].path, self.first.resolve())
+        self.assertEqual(project.media[second].path, self.second.resolve())
+        self.assertEqual([project.media[k].duration_ms for k in (first, second)], [3000, 2000])
+        self.assertEqual([(c.id, c.media_id, c.in_ms, c.out_ms) for c in project.clips],
+                         [(left, first, 0, 3000), (right, second, 0, 2000)])
+        self.assertEqual(project.duration_ms, 5000)
+        self.assertFalse(self.manifest.parent.parent.exists())
+        self.assertEqual([(p.read_bytes(), p.stat().st_mtime_ns) for p in (self.first, self.second)], before)
+
+    def test_import_rejects_missing_paths_directories_urls_audio_and_playlists(self):
+        root = self.manifest.parents[2]
+        audio = root / 'audio-only.mp4'
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc',
+                        '-t', '0.2', '-c:a', 'aac', str(audio)],
+                       check=True, capture_output=True, timeout=15)
+        playlist = root / 'playlist.mp4'
+        shutil.copyfile(self.first, root / 'video.mp4')
+        playlist.write_text('ffconcat version 1.0\nfile video.mp4\nduration 3.0\n', encoding='utf-8')
+        project = Project(self.manifest)
+        for invalid in (root, 'https://example.invalid/video.mp4', audio, playlist):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex((OSError, ValueError), 'video'):
+                project.import_video(invalid)
+        with self.assertRaisesRegex(OSError, 'video'):
+            project.import_video(root / 'missing.mp4')
+        self.assertEqual(project.media, {})
+        self.assertFalse(project.undo())
+        self.assertFalse(self.manifest.parent.exists())
+
+    def test_split_uses_source_time_and_keeps_the_left_id(self):
+        project = Project(self.manifest)
+        media = project.import_video(self.first)
+        clip = project.append(media)
+        project.trim(clip, 650, 2500)
+        right = project.split(clip, 1600)
+        self.assertEqual([(c.id, c.media_id, c.in_ms, c.out_ms) for c in project.clips],
+                         [(clip, media, 650, 1600), (right, media, 1600, 2500)])
+        self.assertNotIn(right, (media, clip))
+        self.assertEqual(project.duration_ms, 1850)
+
+    def test_move_uses_final_index_and_can_move_in_either_direction(self):
+        project = Project(self.manifest)
+        first = project.import_video(self.first)
+        second = project.import_video(self.second)
+        a, b, c = [project.append(source) for source in (first, second, first)]
+        project.move(a, 2)
+        self.assertEqual([clip.id for clip in project.clips], [b, c, a])
+        project.move(a, 0)
+        self.assertEqual([clip.id for clip in project.clips], [a, b, c])
+        self.assertEqual(project.duration_ms, 8000)
+
+    def test_invalid_edit_leaves_timeline_unchanged(self):
+        project = Project(self.manifest)
+        clip = project.append(project.import_video(self.first))
+        project.trim(clip, 500, 2500)
+        before = project.clips
+        for start, end in [(-1, 1000), (1, 3001), (20, 20), (50, 20), (True, 700), (1, 999.5)]:
+            with self.subTest(start=start, end=end), self.assertRaisesRegex(ValueError, 'mốc'):
+                project.trim(clip, start, end)
+        for cut in (499, 500, 2500, 2501, 1000.0):
+            with self.subTest(cut=cut), self.assertRaisesRegex(ValueError, 'tách'):
+                project.split(clip, cut)
+        for index in (-1, 1, True, 0.0):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, 'vị trí'):
+                project.move(clip, index)
+        with self.assertRaisesRegex(ValueError, 'clip'):
+            project.trim('missing', 0, 3000)
+        with self.assertRaisesRegex(ValueError, 'video'):
+            project.append('missing')
+        self.assertEqual(project.clips, before)
+        self.assertEqual(project.duration_ms, 2000)
+
+    def test_undo_restores_each_edit_without_recording_noops_or_invalid_actions(self):
+        project = Project(self.manifest)
+        self.assertFalse(project.undo())
+        media = project.import_video(self.first)
+        left = project.append(media)
+        project.trim(left, 500, 2500)
+        right = project.split(left, 1500)
+        project.move(right, 0)
+        project.move(right, 0)
+        project.trim(right, 1500, 2500)
+        with self.assertRaises(ValueError):
+            project.trim(right, 2000, 2000)
+        self.assertTrue(project.undo())
+        self.assertEqual([c.id for c in project.clips], [left, right])
+        self.assertTrue(project.undo())
+        self.assertEqual([(c.id, c.in_ms, c.out_ms) for c in project.clips], [(left, 500, 2500)])
+        self.assertTrue(project.undo())
+        self.assertEqual(project.duration_ms, 3000)
+        self.assertTrue(project.undo())
+        self.assertEqual(project.duration_ms, 0)
+        self.assertIn(media, project.media)
+        self.assertTrue(project.undo())
+        self.assertEqual(project.media, {})
+        self.assertFalse(project.undo())
+
+    def test_save_and_reopen_preserve_order_edits_and_sources(self):
+        before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in (self.first, self.second)]
+        project = Project(self.manifest)
+        a, b = [project.append(project.import_video(p)) for p in (self.first, self.second)]
+        c = project.split(a, 1000)
+        project.trim(c, 1200, 2600)
+        project.move(b, 0)
+        project.save()
+        reopened = Project(self.manifest)
+        self.assertEqual(reopened.media, project.media)
+        self.assertEqual([(clip.id, clip.in_ms, clip.out_ms) for clip in reopened.clips],
+                         [(b, 0, 2000), (a, 0, 1000), (c, 1200, 2600)])
+        self.assertEqual(reopened.duration_ms, 4400)
+        self.assertFalse(reopened.undo())
+        reopened.move(a, 0)
+        reopened.save()
+        reopened.undo()
+        reopened.save()
+        self.assertEqual(Project(self.manifest).clips, project.clips)
+        self.assertEqual([(p.read_bytes(), p.stat().st_mtime_ns) for p in (self.first, self.second)], before)
+
+    def test_save_refuses_an_external_manifest_change(self):
+        project = Project(self.manifest)
+        alternate = Project(self.manifest)
+        project.append(project.import_video(self.first))
+        project.save()
+        snapshot = self.manifest.read_bytes()
+        with self.assertRaisesRegex(OSError, 'thay đổi'):
+            alternate.save()
+        self.assertEqual(self.manifest.read_bytes(), snapshot)
+        project.trim(project.clips[0].id, 500, 1500)
+        self.manifest.write_bytes(snapshot + b'\n')
+        with self.assertRaisesRegex(OSError, 'thay đổi'):
+            project.save()
+        self.assertEqual(self.manifest.read_bytes(), snapshot + b'\n')
+        reopened = Project(self.manifest)
+        self.manifest.unlink()
+        with self.assertRaisesRegex(OSError, 'thay đổi'):
+            reopened.save()
+        self.assertFalse(self.manifest.exists())
+
+    def test_failed_atomic_replace_leaves_last_save_and_cleans_up(self):
+        project = Project(self.manifest)
+        clip = project.append(project.import_video(self.first))
+        project.save()
+        last_save = self.manifest.read_bytes()
+        project.trim(clip, 100, 2700)
+        with patch('video_edit_project.os.replace', side_effect=PermissionError('blocked')):
+            with self.assertRaisesRegex(OSError, 'Không lưu được timeline'):
+                project.save()
+        self.assertEqual(self.manifest.read_bytes(), last_save)
+        self.assertEqual(list(self.manifest.parent.iterdir()), [self.manifest])
+        project.save()
+        self.assertEqual(Project(self.manifest).duration_ms, 2600)
+
+    def test_bad_manifest_is_rejected_without_modification(self):
+        source = str(self.first.resolve())
+        base = {'version': 1, 'media': {'a': {'path': source, 'duration_ms': 3000}},
+                'clips': [{'id': 'b', 'media_id': 'a', 'in_ms': 1000, 'out_ms': 2000}]}
+        clip = base['clips'][0]
+        self.manifest.parent.mkdir(parents=True)
+        for invalid in ('{', json.dumps([]), json.dumps({**base, 'version': 999}),
+                        json.dumps({**base, 'version': 2, 'clips': [{**clip, 'effect': 'unknown'}]}),
+                        json.dumps({**base, 'version': 2, 'clips': [None]}),
+                        json.dumps({**base, 'version': True}),
+                        json.dumps({**base, 'media': {'a': {'path': source, 'duration_ms': True}}}),
+                        json.dumps({**base, 'media': {'a': {'path': 'relative.mp4', 'duration_ms': 3000}}}),
+                        json.dumps({**base, 'clips': [{**clip, 'media_id': 'missing'}]}),
+                        json.dumps({**base, 'clips': [{**clip, 'out_ms': 3001}]}),
+                        json.dumps({**base, 'clips': [{**clip, 'id': 'a'}]}),
+                        json.dumps({**base, 'clips': [clip, clip]})):
+            with self.subTest(invalid=invalid):
+                self.manifest.write_text(invalid, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'timeline'):
+                    Project(self.manifest)
+                self.assertEqual(self.manifest.read_text(encoding='utf-8'), invalid)
+
+    def test_effect_strength_follows_split_and_is_undoable_after_reopening(self):
+        project = Project(self.manifest)
+        clip = project.append(project.import_video(self.first))
+        self.assertEqual(project.clips[0].effect_strength, 100)
+        project.set_effect(clip, 'blur', 37)
+        right = project.split(clip, 1000)
+        project.save()
+        reopened = Project(self.manifest)
+        self.assertEqual([(c.effect, c.effect_strength) for c in reopened.clips], [('blur', 37)] * 2)
+        for invalid in (-1, 101, True, 12.5, '40'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                reopened.set_effect(right, 'blur', invalid)
+        reopened.set_effect(right, 'blur', 0)
+        self.assertEqual([c.effect_strength for c in reopened.clips], [37, 0])
+        self.assertTrue(reopened.undo())
+        self.assertEqual([c.effect_strength for c in reopened.clips], [37, 37])
+        self.assertFalse(reopened.undo())
+
+    def test_legacy_effect_preserves_its_original_full_strength(self):
+        self.manifest.parent.mkdir(parents=True)
+        self.manifest.write_text(json.dumps({
+            'version': 2, 'media': {'a': {'path': str(self.first.resolve()), 'duration_ms': 3000}},
+            'clips': [{'id': 'b', 'media_id': 'a', 'in_ms': 0, 'out_ms': 1000, 'effect': 'mono'}],
+        }), encoding='utf-8')
+        clip = Project(self.manifest).clips[0]
+        self.assertEqual((clip.effect, clip.effect_strength), ('mono', 100))
+
+    def test_loading_preserves_a_missing_source_reference(self):
+        source = self.manifest.parent.parent.parent / 'Cảnh đã chuyển.mp4'
+        shutil.copyfile(self.first, source)
+        project = Project(self.manifest)
+        media = project.import_video(source)
+        project.append(media)
+        project.save()
+        source.unlink()
+        reopened = Project(self.manifest)
+        self.assertEqual(reopened.media[media].path, source.resolve())
+        self.assertEqual(reopened.duration_ms, 3000)
+
+    def test_public_values_cannot_mutate_project_state(self):
+        project = Project(self.manifest)
+        media = project.import_video(self.first)
+        project.append(media)
+        snapshot = project.media
+        with self.assertRaises(FrozenInstanceError):
+            snapshot[media].duration_ms = 100
+        with self.assertRaises(FrozenInstanceError):
+            project.clips[0].in_ms = 50
+        snapshot.clear()
+        self.assertIn(media, project.media)
+        self.assertEqual(project.duration_ms, 3000)

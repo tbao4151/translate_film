@@ -11,6 +11,7 @@ preferences.json
 *.mkv
 *.webm
 *.wav
+!/test_fixtures/dub-aac-24khz.wav
 .env
 *.ocr-checkpoint.json
 

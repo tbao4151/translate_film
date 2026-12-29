@@ -1,3 +1,4 @@
-# Optional OCR pilot; install only when using OCR.
+# CPU OCR and QR detection. Use only the headless OpenCV distribution in .venv.
+opencv-python-headless>=4.10,<5
 rapidocr>=3,<4
 onnxruntime>=1.16,<2

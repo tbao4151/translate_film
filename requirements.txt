@@ -5,3 +5,4 @@ transformers>=4.48,<5
 torch>=2.6,<3
 sentencepiece>=0.2,<1
 yt-dlp[default]
+-r requirements-ocr.txt

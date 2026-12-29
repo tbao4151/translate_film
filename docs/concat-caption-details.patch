@@ -1,0 +1,72 @@
+--- a/src/crates/concat/src/panes/captions.rs
++++ b/src/crates/concat/src/panes/captions.rs
+@@ -548,6 +548,8 @@
+             .map(|row| CaptionRowData {
+                 id: row.id.to_string().into(),
+                 time: caption_time(row.start).into(),
++                end_time: caption_time(row.end).into(),
++                duration: caption_time(row.end - row.start).into(),
+                 text: row.text.as_str().into(),
+                 selected: self.list_selected.contains(&row.id),
+             })
+--- a/src/crates/concat/ui/dialogs/captions.slint
++++ b/src/crates/concat/ui/dialogs/captions.slint
+@@ -178,8 +178,10 @@
+ /// One caption in the caption list.
+ export struct CaptionRowData {
+     id: string,
+-    /// Where it starts, as the timeline's clock reads it.
++    /// Start, end and duration, in the same clock format.
+     time: string,
++    end-time: string,
++    duration: string,
+     text: string,
+     selected: bool,
+ }
+@@ -224,7 +226,7 @@
+     callback keyword(row: int, caret: int);
+ }
+
+-/// One row: where the caption starts, and its words to edit.
++/// One row: its list position and timing, and its words to edit.
+ component CaptionListRow inherits Rectangle {
+     in property <CaptionRowData> caption;
+     in property <int> index;
+@@ -234,7 +236,7 @@
+         : root.lit ? Theme.field-hover
+         : transparent;
+     border-radius: Theme.r;
+-    min-height: words.preferred-height + 12px;
++    min-height: timing.preferred-height + words.preferred-height + 16px;
+
+     touch := TouchArea {
+         pointer-event(event) => {
+@@ -245,20 +247,20 @@
+         }
+     }
+
+-    HorizontalLayout {
++    VerticalLayout {
+         padding-left: 8px;
+         padding-right: 8px;
+         padding-top: 6px;
+         padding-bottom: 6px;
+-        spacing: 10px;
+-
+-        Text {
+-            text: root.caption.time;
++        spacing: 4px;
++
++        timing := Text {
++            text: "#\{root.index + 1}  \{root.caption.time} → \{root.caption.end-time}  ·  "
++                + I18n.t("common.duration") + " \{root.caption.duration}";
+             color: Theme.fg-muted;
+             font-family: Theme.font-technical;
+-            font-size: Theme.fs;
+-            vertical-alignment: top;
+-            min-width: 64px;
++            font-size: Theme.fs-sm;
++            wrap: word-wrap;
+         }
+
+         words := TextInput {

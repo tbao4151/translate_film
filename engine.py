@@ -174,8 +174,15 @@ def load_cues(path):
     if not all(valid_cue(c) for c in cues): raise ValueError('Checkpoint không hợp lệ; hãy xóa file checkpoint lỗi.')
     return cues
 
+def _console_log(message):
+    try:
+        print(message)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, 'encoding', None) or 'ascii'
+        print(str(message).encode(encoding, 'backslashreplace').decode(encoding))
+
 class Job:
-    def __init__(self, log=print, progress=lambda p,t:None, stop=None):
+    def __init__(self, log=_console_log, progress=lambda p,t:None, stop=None):
         self.log=log; self.progress=progress; self.stop=stop or threading.Event()
     def check(self):
         if self.stop.is_set(): raise Cancelled('Đã dừng. Các checkpoint hoàn tất được giữ lại.')
@@ -1131,5 +1138,5 @@ def preflight(source,s,job,translation_only=False):
             raise OllamaModelMissing(s.ollama_model,names)
     job.check()
     disk=Path(s.output).expanduser(); disk.mkdir(parents=True,exist_ok=True)
-    free=shutil.disk_usage(disk).free/1024**3; job.log(f'O luu con {free:.1f} GiB trong.')
+    free=shutil.disk_usage(disk).free/1024**3; job.log(f'Ổ lưu còn {free:.1f} GiB trống.')
     if free<1: raise RuntimeError('Cần ít nhất 1 GiB trống để bắt đầu; phim dài cần nhiều hơn.')

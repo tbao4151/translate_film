@@ -7,7 +7,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest.mock import patch
@@ -82,12 +85,48 @@ class Pipeline(unittest.TestCase):
         cues=[engine.Cue(0,2,'你好'),engine.Cue(2,4,'再见')]; requests=[]
         def fake(req,timeout):
             payload=json.loads(json.loads(req.data)['messages'][1]['content']); requests.append(payload)
-            rows=[{'id':x['id'],'vi':('Xin chào' if 'draft_review' in payload else '你好') if x['id']==0 else 'Tạm biệt'} for x in payload['lines']]
-            return response({'translations':rows})
+            if 'draft_review' in payload:
+                return response({'edits':[{'id':0,'source_quote':'你好','old':'你好','replacement':'Xin chào'}]})
+            return response({'translations':[{'id':x['id'],'vi':'你好' if x['id']==0 else 'Tạm biệt'} for x in payload['lines']]})
         s=engine.Settings('out',translator='ollama',review_mode='auto'); j=engine.Job(lambda _:None)
         with patch('engine.urllib.request.urlopen',side_effect=fake):
             result=engine.OllamaTranslator(s,{'names':{},'replace_vi':{}},j).run(cues,0,2,j)
         self.assertEqual(result,['Xin chào','Tạm biệt']); self.assertEqual(len(requests),2); self.assertEqual([x['id'] for x in requests[1]['lines']],[0]); self.assertEqual(requests[1]['draft_review'][0]['vi'],'你好')
+
+    def test_review_uses_source_quote_and_unique_draft_phrase(self):
+        pairs=[('这笔钱不是我借的。','Tôi vay khoản tiền này.'),
+               ('我没有借钱。','Tôi vay tiền.'),
+               ('不用着急。','Vội quá, vội quá.')]
+        cues=[engine.Cue(4*i,4*i+4,zh) for i,(zh,_) in enumerate(pairs)]
+        def fake(req,timeout):
+            body=json.loads(json.loads(req.data)['messages'][1]['content'])
+            if 'draft_review' not in body:
+                return response({'translations':[{'id':i,'vi':vi} for i,(_,vi) in enumerate(pairs)]})
+            return response({'edits':[
+                {'id':0,'source_quote':'不是我借的','old':'Tôi vay','replacement':'Không phải tôi vay'},
+                {'id':1,'source_quote':'他没借','old':'Tôi vay','replacement':'Tôi không vay'},
+                {'id':2,'source_quote':'不用着急','old':'quá','replacement':'không cần vội'},
+            ]})
+        s=engine.Settings('out',translator='ollama',review_mode='full'); j=engine.Job(lambda _:None)
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            result=engine.OllamaTranslator(s,{'names':{},'replace_vi':{}},j).run(cues,0,3,j)
+        self.assertEqual(result,['Không phải tôi vay khoản tiền này.','Tôi vay tiền.','Vội quá, vội quá.'])
+
+    def test_review_keeps_glossary_even_when_replacement_fixes_a_warning(self):
+        source='陆总，价格是100元。'
+        initial='Lục tổng, giá 200 tệ.'
+        def fake(req,timeout):
+            data=json.loads(json.loads(req.data)['messages'][1]['content'])
+            if 'draft_review' not in data:
+                return response({'translations':[{'id':0,'vi':initial}]})
+            return response({'edits':[{'id':0,'source_quote':source,'old':initial,
+                                       'replacement':'Thưa sếp, giá 100 tệ.'}]})
+        j=engine.Job(lambda _:None)
+        s=engine.Settings('out',translator='ollama',review_mode='auto')
+        with patch('engine.urllib.request.urlopen',side_effect=fake):
+            result=engine.OllamaTranslator(s,{'names':{'陆总':'Lục tổng'},'replace_vi':{}},j).run(
+                [engine.Cue(0,4,source)],0,1,j)
+        self.assertEqual(result,[initial])
 
     def test_review_keeps_valid_original_on_bad_revision(self):
         s=engine.Settings('out',translator='ollama',review_mode='full'); j=engine.Job(lambda _:None)
@@ -108,11 +147,48 @@ class Pipeline(unittest.TestCase):
 
     def test_encoder_auto_fallback(self):
         j=engine.Job(lambda _:None)
-        with patch('engine.subprocess.run',return_value=types.SimpleNamespace(returncode=1,stderr=b'no gpu')):
+        with patch.object(j, 'run', side_effect=RuntimeError('no gpu')):
             self.assertEqual(engine.choose_encoder('auto',j),'libx264')
             with self.assertRaises(RuntimeError): engine.choose_encoder('h264_nvenc',j)
-        with patch('engine.subprocess.run',return_value=types.SimpleNamespace(returncode=0,stderr=b'')):
+        with patch.object(j, 'run') as probe:
             self.assertEqual(engine.choose_encoder('auto',j),'h264_nvenc')
+            self.assertEqual(probe.call_count, 1)
+
+    def test_encoder_auto_uses_quick_sync_after_nvenc_probe_fails(self):
+        def encode(cmd, **kwargs):
+            if cmd[cmd.index('-c:v') + 1] != 'h264_qsv':
+                raise RuntimeError('no NVIDIA driver')
+        job = engine.Job(lambda _: None)
+        with patch.object(job, 'run', side_effect=encode):
+            self.assertEqual(engine.choose_encoder('auto', job), 'h264_qsv')
+        engine.Settings('out', encoder='h264_qsv').validate()
+
+    def test_encoder_stop_terminates_probe_without_fallback(self):
+        job = engine.Job(lambda _: None)
+        launch = subprocess.Popen
+        children = []
+
+        def start_probe(cmd, *args, **kwargs):
+            self.assertFalse(children, 'Stop must not try a second encoder')
+            p = launch([sys.executable, '-I', '-c', 'import time; time.sleep(4)'], *args, **kwargs)
+            children.append(p)
+            job.stop.set()
+            return p
+
+        started = time.monotonic()
+        with patch('engine.subprocess.Popen', side_effect=start_probe), self.assertRaises(engine.Cancelled):
+            engine.choose_encoder('auto', job)
+        self.assertIsNotNone(children[0].poll())
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_qsv_probe_uses_export_quality_and_pixel_format(self):
+        calls = []
+        job = engine.Job(lambda _: None)
+        with patch.object(job, 'run', side_effect=lambda cmd, **_: calls.append(cmd)):
+            self.assertEqual(engine.choose_encoder('h264_qsv', job, 27), 'h264_qsv')
+        args = calls[0]
+        self.assertEqual(args[args.index('-global_quality') + 1], '27')
+        self.assertEqual(args[args.index('-pix_fmt') + 1], 'nv12')
 
     def test_ocr_worker_cached_and_separate_gpu_cpu(self):
         with tempfile.TemporaryDirectory() as td:
