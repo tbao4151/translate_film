@@ -17,6 +17,8 @@ Windows 11 build 26300, Python 3.12.10 trong môi trường Vietsub, Tk 8.6.15, 
 
 - `python -X utf8 -m unittest -q test_video_edit_audio test_video_edit_project test_video_edit_keyframes test_video_edit_ui test_video_edit_export`: **95 đạt, 0 lỗi, 0 bỏ qua** (102,792 s). `compile()` qua `python -X utf8 -c` trên 55 tệp Python ở gốc và `git diff --check` đạt. Chưa kết luận về dự án dài nhiều đầu vào, CapCut hoặc toàn ứng dụng từ lượt này.
 
+- `python -X utf8 -m unittest -q test_video_edit_project.LayerTest.test_transitions_ripple_only_v1_and_reject_impossible_joins_atomically test_video_edit_ui.VideoEditUI.test_transition_overlap_real_preview_and_undo test_video_edit_export.TimelineExportTest.test_fade_wipe_and_sound_follow_the_overlap`: **0 đạt, 3 thất bại** trước triển khai; sau **3 đạt, 0 lỗi, 0 bỏ qua** (5,263 s). Hai kiểu chuyển cảnh 600 ms; đo màu hai phía, thời lượng, tiếng giảm lúc 0,6 s trong MP4 và PCM khi tua. `python -X utf8 -m unittest -q test_video_edit_project.LayerTest test_video_edit_audio`: **10 đạt, 0 lỗi, 0 bỏ qua**. `python -X utf8 -m unittest -q test_video_edit_export test_video_edit_project test_video_edit_audio test_video_edit_ui.VideoEditUI.test_transition_overlap_real_preview_and_undo`: **56 đạt, 0 lỗi, 0 bỏ qua** (37,866 s). Không đối chiếu với CapCut ở lượt này.
+
 ## BaoNghia EditVideo — làn hiệu ứng theo đoạn
 
 - Môi trường chính: Windows 11 Home x64 build 26300, `.venv` Python 3.12.10, Tk 8.6.15, FFmpeg/FFplay 9.1 và PyAV 18.1.1. `compile()` kiểm tra 53 tệp Python; `git diff --check` đạt. `.venv/Scripts/python.exe -X utf8 check_audio_decode.py`: `Audio decoder OK (PyAV 18.1.1)`.

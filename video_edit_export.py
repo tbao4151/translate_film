@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from engine import Job, check_tools
 from video_edit_effects import filters
-from video_edit_audio import mix_graph
+from video_edit_audio import Sound, mix_graph, outgoing_fades
 from video_edit_project import (Clip, EffectBlock, Media, VIDEO_FORMATS, DEFAULT_MIXER,
                                 needs_mix, ordered_clips, placements)
 
@@ -123,6 +123,7 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
     cmd = [*_FFMPEG, '-filter_complex_threads', '2']
     graph = [f'color=black:s=1280x720:r=30,trim=end_frame={total}[base]']
     picture, sounds = 'base', []
+    fades = outgoing_fades(clips)
     for i, (start, clip) in enumerate(placements(clips)):
         job.check()
         path, video, audio = inputs[clip.media_id]
@@ -139,16 +140,18 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
             cmd.extend([*_LOCAL_VIDEO, '-threads', '2', '-ss', f'{clip.in_ms / 1000:.3f}', '-i', str(path)])
         first = (start * _FPS + 999) // 1000
         stop = ((start + clip.duration_ms) * _FPS + 999) // 1000
+        # xfade's second input starts at local time zero; normal layers use timeline PTS.
+        origin = 0 if clip.overlap_ms else first
         w, h = 1280 * clip.scale / 100, 720 * clip.scale / 100
         chain = ['fps=30:start_time=0', 'tpad=stop_mode=clone:stop=-1', f'trim=end_frame={max(1, stop-first)}',
-                 f'setpts=PTS-STARTPTS+{first}',
+                 f'setpts=PTS-STARTPTS+{origin}',
                  f"scale=w='max(2,trunc(min({w},{h}*dar)/2)*2)':h='max(2,trunc(min({h},{w}/dar)/2)*2)'",
                  'setsar=1', 'format=rgba']
         chain.extend(f'{name}={args}' for name, args in filters(clip.effect, clip.effect_strength))
         x, y, opacity = clip.x, clip.y, clip.opacity
         if clip.keyframes:
             from video_edit_keyframes import expression
-            clock = f't*1000-{start}+{clip.in_ms}'
+            clock = f't*1000-{0 if clip.overlap_ms else start}+{clip.in_ms}'
             x = expression(clip.keyframes, 'x', clock)
             y = expression(clip.keyframes, 'y', clock)
             opacity = expression(clip.keyframes, 'opacity', clock.replace('t', 'T'))
@@ -157,12 +160,21 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
         else:
             chain.extend(['format=rgba', f'colorchannelmixer=aa={opacity / 100}'])
         graph.append(f'[{i}:{video}]' + ','.join(chain) + f'[layer{i}]')
-        graph.append(f"[{picture}][layer{i}]overlay=x='W*({x})/100-w/2':y='H*({y})/100-h/2':"
-                     f"eof_action=pass:enable='gte(t,{first}/30)*lt(t,{stop}/30)'[stack{i}]")
-        picture = f'stack{i}'
+        background = picture
+        if clip.overlap_ms:
+            background = f'back{i}'
+            graph.append(f'color=black:s=1280x720:r=30,trim=end_frame={total-first}[{background}]')
+        graph.append(f"[{background}][layer{i}]overlay=x='W*({x})/100-w/2':y='H*({y})/100-h/2':"
+                     f"eof_action=pass:enable='gte(t,{origin}/30)*lt(t,{origin+stop-first}/30)'[stack{i}]")
+        if clip.overlap_ms:
+            graph.append(f'[{picture}][stack{i}]xfade=transition={clip.transition}:'
+                         f'duration={clip.overlap_ms / 1000:.3f}:offset={first/_FPS:.9f}[join{i}]')
+            picture = f'join{i}'
+        else:
+            picture = f'stack{i}'
         if audio is not None:
             gain = clip.audio.factor * mixer[clip.track_index].factor
-            sounds.append((f'{i}:{audio}', start, clip.duration_ms, gain))
+            sounds.append(Sound(f'{i}:{audio}', clip, start, gain, fade_out=fades.get(clip.id, 0)))
     for first, stop, chain in _timed_ranges(effects, length):
         for name, args in chain:
             graph.append(f"[{picture}]{name}={args}:enable='gte(n,{first})*lt(n,{stop})'[fx{len(graph)}]")

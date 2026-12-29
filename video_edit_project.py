@@ -17,7 +17,7 @@ from video_edit_effects import filters
 from video_edit_keyframes import Keyframe, pose_at
 
 
-_VERSION = 6
+_VERSION = 7
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -70,13 +70,15 @@ class Clip:
     opacity: int = 100
     keyframes: tuple[Keyframe, ...] = ()
     audio: AudioLevel = AudioLevel()
+    transition: str = 'none'
+    overlap_ms: int = 0
 
     def pose(self, source_ms):
         return pose_at(self.keyframes, source_ms) if self.keyframes else (self.x, self.y, self.opacity)
 
     @property
     def advanced(self):
-        return bool(self.track_index or self.keyframes or (self.x, self.y, self.scale, self.opacity) != (50, 50, 100, 100))
+        return bool(self.track_index or self.overlap_ms or self.keyframes or (self.x, self.y, self.scale, self.opacity) != (50, 50, 100, 100))
 
     @property
     def duration_ms(self):
@@ -88,7 +90,7 @@ DEFAULT_MIXER = (AudioLevel(),) * MAX_TRACKS
 
 
 def needs_mix(clips, mixer):
-    return mixer != DEFAULT_MIXER or any(c.track_index or c.audio != AudioLevel() for c in clips)
+    return mixer != DEFAULT_MIXER or any(c.track_index or c.overlap_ms or c.audio != AudioLevel() for c in clips)
 
 
 def placements(clips):
@@ -98,6 +100,7 @@ def placements(clips):
         if clip.track_index:
             yield clip.start_ms, clip
         else:
+            cursor -= clip.overlap_ms
             yield cursor, clip
             cursor += clip.duration_ms
 
@@ -114,6 +117,13 @@ def ordered_clips(clips):
                 (not c.track_index and c.start_ms)):
             raise ValueError('Làn hoặc mốc đặt clip không hợp lệ.')
     ordered = tuple(sorted(clips, key=lambda c: (c.track_index, c.start_ms)))
+    for i, c in enumerate(ordered):
+        if (type(c.overlap_ms) is not int or c.transition not in ('none', 'fade', 'wipeleft') or
+                (c.overlap_ms != 0 if c.transition == 'none' else not 100 <= c.overlap_ms <= 10000)):
+            raise ValueError('Chọn chuyển cảnh từ 100 đến 10000 ms hoặc bỏ chuyển cảnh.')
+        if c.overlap_ms and (c.track_index or not i or c.overlap_ms >= c.duration_ms or
+                             c.overlap_ms + ordered[i-1].overlap_ms >= ordered[i-1].duration_ms):
+            raise ValueError('Cần hai clip V1 đủ dài. Giảm hoặc bỏ chuyển cảnh trước khi sửa.')
     for left, right in zip(ordered, ordered[1:]):
         if left.track_index == right.track_index != 0 and left.start_ms + left.duration_ms > right.start_ms:
             raise ValueError('Hai clip trùng mốc trên cùng làn. Chọn làn khác hoặc dời clip.')
@@ -207,6 +217,11 @@ class Project:
             self._clips = self._clips[:index] + (updated,) + self._clips[index + 1:]
             self._mixer = self._mixer[:lane] + (level,) + self._mixer[lane + 1:]
 
+    def set_transition(self, clip_id, kind, duration_ms):
+        index, clip = self._require_clip(clip_id)
+        updated = replace(clip, transition=kind, overlap_ms=duration_ms)
+        self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
+
     def set_transform(self, clip_id, x, y, scale, opacity):
         index, clip = self._require_clip(clip_id)
         updated = replace(clip, x=x, y=y, scale=scale, opacity=opacity)
@@ -292,7 +307,7 @@ class Project:
         if type(source_ms) is not int or not clip.in_ms < source_ms < clip.out_ms:
             raise ValueError('Hãy chọn mốc tách theo mili giây nằm bên trong clip.')
         parts = (replace(clip, out_ms=source_ms),
-                 replace(clip, id=self._new_id(), in_ms=source_ms,
+                 replace(clip, id=self._new_id(), in_ms=source_ms, transition='none', overlap_ms=0,
                          start_ms=clip.start_ms + source_ms - clip.in_ms if clip.track_index else 0))
         self._set_clips(self._clips[:index] + parts + self._clips[index + 1:])
         return parts[1].id
@@ -339,8 +354,7 @@ class Project:
             clips = list(self._clips)
             clips.pop(index)
             clips.insert(new_index, clip)
-            self._remember()
-            self._clips = tuple(clips)
+            self._set_clips(clips)
 
     def undo(self) -> bool:
         if not self._history:
@@ -351,7 +365,8 @@ class Project:
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': (_VERSION if needs_mix(self._clips, self._mixer) else
+            'version': (_VERSION if any(c.overlap_ms for c in self._clips) else
+                        6 if needs_mix(self._clips, self._mixer) else
                         5 if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4),
             'mixer': [asdict(level) for level in self._mixer],
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
@@ -433,6 +448,8 @@ class Project:
                     # v5 exported only V1 audio. Reopening must not add sound to old edits.
                     audio = AudioLevel(**row['audio']) if data['version'] >= 6 else AudioLevel(muted=bool(clip.track_index))
                     clip = replace(clip, audio=audio)
+                    if data['version'] >= 7:
+                        clip = replace(clip, transition=row['transition'], overlap_ms=row['overlap_ms'])
                     if any(k.time > self._require_media(clip.media_id).duration_ms for k in clip.keyframes):
                         raise ValueError('Keyframe ngoài nguồn.')
                 elif row.get('track_index') or row.get('start_ms'):

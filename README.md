@@ -146,11 +146,13 @@ Kéo hai vách dọc để đổi độ rộng kho video hoặc bảng thuộc t
 
 10. **Trộn tiếng:** chọn clip, mở tab **Âm**, đặt âm lượng hoặc đánh dấu **Tắt tiếng** cho clip hoặc cả làn V1–V8, bấm **Áp dụng âm lượng**. Hai mức 0–200% nhân với nhau: 50% × 50% còn 25%. Mức clip đi theo clip khi tách hoặc dời; mức làn ở lại với làn. Bản nghe thử và MP4 đều cộng luồng tiếng đầu tiên của mỗi clip, có giới hạn đỉnh; hình bị che vẫn có tiếng. Nút tắt tiếng dưới khung xem chỉ tắt loa khi dựng. Dự án có lớp phủ hoặc đã chỉnh tiếng lưu ở v6; khi mở v5, tiếng các clip lớp phủ cũ mặc định tắt để giữ bản phối cũ.
 
+11. **Chuyển cảnh:** chọn clip **sau** ở V1. Trên thanh cạnh **+ FX tại vạch**, chọn **Hòa tan** hoặc **Quét trái**, nhập 100–10.000 ms rồi bấm **Chuyển cảnh**. Vệt tím đánh dấu phần chồng; hình và tiếng chuyển dần, V1 ngắn đi tương ứng, lớp phủ và FX không dời. Chọn **Không nối** và bấm lại để bỏ. Hai vùng chuyển không được chiếm hết clip giữa; nếu không cắt/tách/dời/xóa được, giảm hoặc bỏ chuyển cảnh liên quan trước. Dự án có chuyển cảnh cần timeline v7.
+
 ![Bàn dựng BaoNghia EditVideo trên Windows với ảnh PNG ở làn V2](screenshots/15-am-luong.png)
 
 Dùng FFmpeg, FFprobe, FFplay và PyAV từ bộ cài hiện có; mọi thao tác chạy cục bộ. Hỗ trợ các tệp video đơn như MP4, MOV, MKV và WebM; không nhận URL hay danh sách phát. Clip đã xác định không có luồng tiếng sẽ phát im lặng. Nếu có hình nhưng không có tiếng, kiểm tra nút **Bật tiếng**, âm lượng trên tab **Âm**, thiết bị phát mặc định và `where ffplay`. Khi thiếu FFplay hoặc tiến trình âm thanh trả mã lỗi, bàn dựng báo ở thanh trạng thái và vẫn phát hình. Không cần tạo tệp nghe thử. Tiếng có thể vào trễ hoặc ngắt ngắn tại điểm nối do hình và tiếng dùng bộ đệm riêng; clip rất ngắn có thể hết trước khi tiếng kịp phát.
 
-**Chưa có chồng nhiều khối FX, ramp đầu/cuối, chuyển cảnh, nhập tệp âm thanh rời, làn phụ đề/giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
+**Chưa có chồng nhiều khối FX, ramp đầu/cuối hiệu ứng, tốc độ biến đổi, nhập tệp âm thanh rời, làn phụ đề/giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
 
 ### Biên tập video bằng Concat
 
@@ -463,6 +465,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — Ghép nhiều làn (vmnghia) | Thêm video, ảnh và kéo giữa các làn; chỉnh vị trí, kích thước, độ hiện. Ghép ảnh trong khung xem và MP4. | Lúc này mới xuất tiếng V1. |
 | 2.1.0 RC1 — Keyframe (vmnghia) | Đặt, sửa và xóa mốc cho tâm và độ hiện trong preview và MP4. | Chưa có đường cong tùy biến. |
 | 2.1.0 RC1 — Trộn tiếng (vmnghia) | Nghe thử và xuất nhiều làn, chỉnh âm lượng và tắt riêng clip hoặc làn, hoàn tác và lưu trong timeline v6. | Giữ im tiếng lớp phủ của v5. |
+| 2.1.0 RC1 — Chuyển cảnh (vmnghia) | Hòa tan và quét trái giữa hai clip V1, chỉnh mili giây, trộn chéo tiếng khi xem và xuất. | Không dời FX và lớp phủ. |
 
 [Thiết kế làm sạch video, từ điển hot trend và lồng tiếng](docs/superpowers/specs/2026-12-27-video-cleanup-trend-dubbing-design.md), [kế hoạch đợt 1](docs/superpowers/plans/2026-12-27-video-cleanup-phase-1.md) và [kế hoạch lồng tiếng tùy chọn](docs/superpowers/plans/2026-12-27-omnivoice-optional-dubbing.md) là tài liệu phát triển. Xem [TEST_REPORT.md](TEST_REPORT.md) để phân biệt bài kiểm thử dùng mô hình giả lập với phép xuất trên clip tổng hợp bằng OmniVoice thật.
 

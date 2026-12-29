@@ -75,6 +75,33 @@ class LayerTest(unittest.TestCase):
         self.assertTrue(opened.clips[-1].audio.muted)
         self.assertFalse(opened.clips[0].audio.muted)
 
+    def test_transitions_ripple_only_v1_and_reject_impossible_joins_atomically(self):
+        b = self.p.append(self.video)
+        c = self.p.append(self.video)
+        layer = self.layer(800)
+        self.assertTrue(hasattr(self.p, 'set_transition'))
+        self.p.set_transition(b, 'fade', 600)
+        self.p.set_transition(c, 'wipeleft', 500)
+        self.assertEqual([s for s, _ in self.p.placements()], [0, 1400, 2900, 800])
+        self.assertEqual(self.p.duration_ms, 4900)
+        self.p.save()
+        self.assertEqual(Project(self.path).clips, self.p.clips)
+        before = self.p.clips
+        for target, kind, ms in [(self.main, 'fade', 200), (layer, 'fade', 200), (b, 'fade', True),
+                                 (b, 'fade', -1), (b, 'wipeleft', 1600), (b, 'other', 200)]:
+            with self.assertRaises(ValueError):
+                self.p.set_transition(target, kind, ms)
+        for edit in (lambda: self.p.move(b, 0), lambda: self.p.split(b, 500),
+                     lambda: self.p.trim(b, 0, 800), lambda: self.p.move_clip(b, 3)):
+            with self.assertRaises(ValueError):
+                edit()
+        self.assertEqual(self.p.clips, before)
+        self.p.split(b, 1100)
+        self.assertEqual(self.p.duration_ms, 4900)
+        self.p.undo()
+        self.p.undo()
+        self.assertEqual(self.p.duration_ms, 5400)
+
     def test_split_move_and_delete_are_atomic(self):
         a = self.layer(200)
         b = self.p.split(a, 500)

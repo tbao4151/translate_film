@@ -1,25 +1,45 @@
 """Shared local FFmpeg mixer for the editor's PCM monitor and AAC export."""
+from dataclasses import dataclass
 from pathlib import Path
 import shutil
 import stat
 import subprocess
 
 from engine import NO_WINDOW
-from video_edit_project import VIDEO_FORMATS, ordered_clips, placements
+from video_edit_project import Clip, VIDEO_FORMATS, ordered_clips, placements
+
+
+@dataclass(frozen=True)
+class Sound:
+    stream: str
+    clip: Clip
+    delay: int
+    gain: float
+    skip: int = 0
+    fade_out: int = 0
+
+
+def outgoing_fades(clips):
+    return {a.id: b.overlap_ms for a, b in zip(clips, clips[1:]) if b.overlap_ms}
 
 
 def mix_graph(sounds, samples):
-    """Each source is already sought to the first sample needed for this window."""
+    """Apply the fades on clip time even when preview starts inside a join."""
     graph = [f'anullsrc=r=48000:cl=stereo,atrim=end_sample={samples}[bed]']
     labels = ['[bed]']
-    for stream, delay, duration, gain in sounds:
-        if not gain:
+    for sound in sounds:
+        if not sound.gain:
             continue
+        c = sound.clip
         label = f'[sound{len(labels)}]'
-        graph.append(f'[{stream}]aresample=48000:async=1:first_pts=0,'
-                     'aformat=sample_fmts=fltp:channel_layouts=stereo,'
-                     f'atrim=end_sample={duration * 48},asetpts=N/SR/TB,'
-                     f'volume={gain},adelay={delay}:all=1{label}')
+        chain = ['aresample=48000:async=1:first_pts=0', 'aformat=sample_fmts=fltp:channel_layouts=stereo',
+                 f'atrim=end_sample={(c.duration_ms - sound.skip) * 48}', f'asetpts=(N+{sound.skip*48})/SR/TB']
+        if c.overlap_ms:
+            chain.append(f'afade=t=in:ns={c.overlap_ms * 48}')
+        if sound.fade_out:
+            chain.append(f'afade=t=out:ss={(c.duration_ms - sound.fade_out)*48}:ns={sound.fade_out*48}')
+        chain.extend(['asetpts=N/SR/TB', f'volume={sound.gain}', f'adelay={sound.delay}:all=1'])
+        graph.append(f'[{sound.stream}]' + ','.join(chain) + label)
         labels.append(label)
     # Keep solo levels constant as other clips start/end. Limit peaks without adding latency.
     graph.append(''.join(labels) + f'amix=inputs={len(labels)}:duration=first:normalize=0,'
@@ -28,7 +48,9 @@ def mix_graph(sounds, samples):
 
 
 def mix_command(media, clips, mixer, position):
-    timeline = tuple(placements(ordered_clips(clips)))
+    clips = ordered_clips(clips)
+    fades = outgoing_fades(clips)
+    timeline = tuple(placements(clips))
     end = max((start + c.duration_ms for start, c in timeline), default=0)
     if type(position) is not int or not 0 <= position < end:
         raise ValueError('Mốc phát ngoài timeline.')
@@ -48,7 +70,7 @@ def mix_command(media, clips, mixer, position):
                     continue
         cmd.extend(['-protocol_whitelist', 'file', '-format_whitelist', VIDEO_FORMATS,
                     '-ss', f'{(clip.in_ms + skip) / 1000:.3f}', '-i', str(path)])
-        sounds.append((f'{len(sounds)}:a:0', max(0, start - position), clip.duration_ms - skip, gain))
+        sounds.append(Sound(f'{len(sounds)}:a:0', clip, max(0, start - position), gain, skip, fades.get(clip.id, 0)))
     graph = ';'.join(mix_graph(sounds, (end - position) * 48))
     return [*cmd, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1']
 

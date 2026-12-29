@@ -93,6 +93,32 @@ class TimelineExportTest(unittest.TestCase):
         self.assertAlmostEqual(self.pixel('0.7', 640, 360)[2], 127, delta=12)
         self.assertLess(self.pixel('1.3', 960, 360)[2], 12)
 
+    def test_fade_wipe_and_sound_follow_the_overlap(self):
+        from video_edit_project import Project
+        from video_edit_audio import mix_command
+        p = Project(self.dest.with_suffix('.json'))
+        a = p.append(p.add_video(self.media['landscape']))
+        b = p.append(p.add_video(self.media['portrait']))
+        p.trim(a, 1100, 2000)
+        p.trim(b, 0, 900)
+        self.assertTrue(hasattr(p, 'set_transition'))
+        p.set_transition(b, 'fade', 600)
+        self.export(p.media, p.clips)
+        self.assertAlmostEqual(self.video_duration(), 1.2, delta=.01)
+        _, green, blue = self.pixel('0.6', 640, 360)
+        self.assertAlmostEqual(green, 127, delta=14)
+        self.assertAlmostEqual(blue, 127, delta=14)
+        self.assertLess(self.pixel('0.95', 100, 100)[1], 12)
+        peak = self.peak_audio('0.1')
+        self.assertAlmostEqual(self.peak_audio('0.6'), peak * .5, delta=350)
+        pcm = subprocess.check_output(mix_command(p.media, p.clips, p.mixer, 600), timeout=15)
+        self.assertAlmostEqual(max(map(abs, array('h', pcm))), peak * .5, delta=350)
+        self.dest = self.dest.with_name('wipe.mp4')
+        p.set_transition(b, 'wipeleft', 600)
+        self.export(p.media, p.clips)
+        self.assertGreater(self.pixel('0.6', 530, 360)[1], 210)
+        self.assertGreater(self.pixel('0.6', 750, 360)[2], 210)
+
     def test_overlay_adds_audio_only_within_its_cut(self):
         clips = (Clip('base', 'landscape', 1100, 2000),
                  Clip('layer', 'landscape', 1300, 1700, track_index=1, start_ms=200))

@@ -337,7 +337,14 @@ class VideoEditor(tk.Toplevel):
                                values=tuple(label for key, (label, _) in EFFECTS.items() if key != 'none'))
         choices.pack(side='left', padx=(0, 4))
         self.add_fx_button = self._button(fx_tools, '+ FX tại vạch', self._add_fx_from_menu, side='left')
-        self._label(fx_tools, 'Kéo thân để dời · Kéo mép để đổi độ dài', fg=MUTED, size=9).pack(side='left', padx=8)
+        self.transition_kind = ttk.Combobox(fx_tools, width=12, state='readonly',
+                                             values=('Không nối', 'Hòa tan', 'Quét trái'))
+        self.transition_kind.pack(side='left', padx=(12, 4))
+        self.transition_ms = tk.StringVar(self, '500')
+        ttk.Spinbox(fx_tools, from_=100, to=10000, increment=100, width=6,
+                    textvariable=self.transition_ms).pack(side='left')
+        self._label(fx_tools, 'ms', fg=MUTED).pack(side='left', padx=3)
+        self.transition_button = self._button(fx_tools, 'Chuyển cảnh', self.apply_transition, side='left')
         self._button(strip, '+', lambda: self._change_zoom(1.5), side='right')
         self._button(strip, '−', lambda: self._change_zoom(1 / 1.5), side='right', padx=4)
         self._label(strip, 'Thu phóng', fg=MUTED).pack(side='right', padx=3)
@@ -635,6 +642,8 @@ class VideoEditor(tk.Toplevel):
         for var, value in zip(self.transform_vars, (clip.x, clip.y, clip.scale, clip.opacity) if selected else ('',)*4):
             var.set(value)
         self.mix_lane.set(f'Cả làn V{clip.track_index + 1}' if selected else 'Chọn clip trên làn')
+        self.transition_kind.current(('none', 'fade', 'wipeleft').index(clip.transition) if selected else 0)
+        self.transition_ms.set(clip.overlap_ms or 500 if selected else 500)
         self.clip_gain.set(clip.audio.gain if selected else '')
         self.clip_mute.set(selected is not None and clip.audio.muted)
         self.track_gain.set(self.project.mixer[clip.track_index].gain if selected else '')
@@ -659,6 +668,21 @@ class VideoEditor(tk.Toplevel):
         self._scroll_tracks('moveto', 0)
         self.inspector_tabs.select(3)
         self.notice.set('Lớp mới · Kéo để dời, chỉnh vị trí và kích thước bên phải')
+
+    def apply_transition(self):
+        kind = ('none', 'fade', 'wipeleft')[self.transition_kind.current()]
+        try:
+            duration = 0 if kind == 'none' else int(self.transition_ms.get())
+            if not self._resolve_pending():
+                return
+            self.project.set_transition(self.selected, kind, duration)
+        except ValueError as exc:
+            self.notice.set(f'Chuyển cảnh: {exc}')
+            return
+        self.position_ms = self._selected()[0] + duration // 2
+        self._refresh()
+        self._reveal_cursor()
+        self.notice.set('Đã đặt chuyển cảnh đầu clip' if duration else 'Đã bỏ chuyển cảnh')
 
     def apply_mix(self):
         if not self._selected():
@@ -702,7 +726,11 @@ class VideoEditor(tk.Toplevel):
 
     def remove_clip(self):
         if self._selected() and self._resolve_pending():
-            self.project.remove_clip(self.selected)
+            try:
+                self.project.remove_clip(self.selected)
+            except ValueError as exc:
+                self.notice.set(str(exc))
+                return
             self._refresh()
             self.notice.set('Đã xóa clip khỏi timeline · Ctrl+Z để hoàn tác')
 
@@ -766,6 +794,7 @@ class VideoEditor(tk.Toplevel):
             (self.key_button, has_clip and start <= self.position_ms <= start + clip.duration_ms),
             (self.drop_key_button, has_clip and any(k.time == clip.in_ms + self.position_ms - start
                                                     for k in clip.keyframes)),
+            (self.transition_button, has_clip and not clip.track_index and ids.index(self.selected) > 0),
             (self.apply_mix_button, has_clip),
             (self.transform_button, has_clip), (self.remove_button, has_clip),
             (self.add_fx_button, self.position_ms < self.project.duration_ms),
@@ -839,7 +868,11 @@ class VideoEditor(tk.Toplevel):
             start, clip = selected
             source_ms = clip.in_ms + self.position_ms - start
             if clip.in_ms < source_ms < clip.out_ms:
-                self.selected = self.project.split(clip.id, source_ms)
+                try:
+                    self.selected = self.project.split(clip.id, source_ms)
+                except ValueError as exc:
+                    self.notice.set(str(exc))
+                    return
                 self._refresh()
 
     def trim(self):
@@ -869,11 +902,16 @@ class VideoEditor(tk.Toplevel):
 
     def _move_to(self, identifier, index):
         if 0 <= index < len(self.project.clips):
-            self.project.move(identifier, index)
+            try:
+                self.project.move(identifier, index)
+            except ValueError as exc:
+                self.notice.set(str(exc))
+                return False
             self.selected = identifier
             self.position_ms = self._selected()[0]
             self._refresh()
             self._reveal_cursor()
+            return True
 
     def undo(self):
         self._cancel_timeline_drag()
@@ -1055,6 +1093,9 @@ class VideoEditor(tk.Toplevel):
                                         fill='#344c7e' if on else '#263657', outline=ACCENT if on else LINE)
                 canvas.create_line(left + 1, 41 + y, max(right - 2, left + 1), 41 + y,
                                    fill=swatch if clip.effect != 'none' else ACCENT if on else '#6987c6', width=3)
+                if clip.overlap_ms:
+                    canvas.create_rectangle(left, 43 + y, self._x(start + clip.overlap_ms), 54 + y,
+                                            fill='#9962db', outline='', tags='transition')
                 if right - left >= 3 * TRIM_GRIP:
                     for x in (left + 3, right - 4):
                         canvas.create_line(x, 56 + y, x, 72 + y, fill=ACCENT if on else MUTED, width=2)
@@ -1141,7 +1182,7 @@ class VideoEditor(tk.Toplevel):
     def _clip_under_pointer(self, event):
         if (lane := self._lane_at(event)) is not None:
             x = self.timeline.canvasx(event.x)
-            return next(((start, clip) for start, clip in self._placements()
+            return next(((start, clip) for start, clip in reversed(list(self._placements()))
                          if clip.track_index == lane and self._x(start) <= x < self._x(start + clip.duration_ms)), None)
         return None
 
@@ -1367,8 +1408,8 @@ class VideoEditor(tk.Toplevel):
             return
         if not lane and not origin:
             if (hit := self._clip_under_pointer(event)) and hit[1].id != identifier:
-                self._move_to(identifier, self.project.clips.index(hit[1]))
-                self.notice.set('Đã đổi thứ tự clip · Có thể hoàn tác')
+                if self._move_to(identifier, self.project.clips.index(hit[1])):
+                    self.notice.set('Đã đổi thứ tự clip · Có thể hoàn tác')
             return
         try:
             at = max(0, start + round((event.x - x) / self._px_per_ms)) if lane else None

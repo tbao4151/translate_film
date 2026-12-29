@@ -74,6 +74,33 @@ class VideoEditUI(unittest.TestCase):
 
         self.wait_for(lambda: editor.preview_image is not previous and has_color())
 
+    def test_transition_overlap_real_preview_and_undo(self):
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        e.import_paths((self.blue,))
+        self.wait_for(lambda: len(e.project.media) == 2)
+        e.append_button.invoke()
+        self.assertTrue(hasattr(e, 'transition_button'))
+        e.transition_kind.current(1)
+        e.transition_ms.set('600')
+        e.transition_button.invoke()
+        self.assertEqual(e.project.duration_ms, 3400)
+        self.assertTrue(e.timeline.find_withtag('transition'))
+        self.assert_preview(e, 1300, 0)
+        e.seek(1700)
+        self.wait_for(lambda: not e._preview_busy and not e._request)
+        r, g, b = e.preview_image.get(60, 60)
+        self.assertTrue(110 < r < 145 and 110 < b < 145 and g < 20)
+        e.transition_kind.current(2)
+        e.transition_button.invoke()
+        e.seek(1700)
+        self.wait_for(lambda: not e._preview_busy and not e._request)
+        self.assertGreater(e.preview_image.get(40, 60)[0], 200)
+        self.assertGreater(e.preview_image.get(e.preview_image.width()-40, 60)[2], 200)
+        e.undo()
+        e.undo()
+        self.assertEqual(e.project.duration_ms, 4000)
+
     def test_keyframe_buttons_drive_real_preview(self):
         e = self.open_editor()
         self.wait_for(lambda: e.project.clips)
