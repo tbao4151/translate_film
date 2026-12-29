@@ -2,6 +2,12 @@
 
 Các lượt kiểm thử dùng môi trường ghi ở từng mục. Lượt Linux ban đầu dùng Python 3.13.5, Tk 8.6, FFmpeg 7.1.5 và Xvfb cho cửa sổ desktop. Python 3.11 là cấu hình đề xuất khi cài trên Windows.
 
+## Bàn dựng đa làn — 29/12/2026
+
+Windows 11 build 26300, Python 3.12.10 trong môi trường Vietsub, Tk 8.6.15, FFmpeg 9.1, PyAV 18.1.1. `python` dưới đây là `../../../.venv/Scripts/python.exe`.
+
+- `python -X utf8 -m unittest -q test_video_edit_project.LayerTest`: trước triển khai 0 đạt, 3 thất bại do chưa có lớp, 0 bỏ qua. Sau triển khai `python -X utf8 -m unittest -q test_video_edit_project`: **26 đạt, 0 lỗi, 0 bỏ qua**. Chỉ kiểm tra dữ liệu, không kết luận về hình ảnh hay CapCut.
+
 ## BaoNghia EditVideo — làn hiệu ứng theo đoạn
 
 - Môi trường chính: Windows 11 Home x64 build 26300, `.venv` Python 3.12.10, Tk 8.6.15, FFmpeg/FFplay 9.1 và PyAV 18.1.1. `compile()` kiểm tra 53 tệp Python; `git diff --check` đạt. `.venv/Scripts/python.exe -X utf8 check_audio_decode.py`: `Audio decoder OK (PyAV 18.1.1)`.

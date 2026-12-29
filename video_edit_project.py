@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 import json
 import math
@@ -16,7 +16,7 @@ import engine
 from video_edit_effects import filters
 
 
-_VERSION = 4
+_VERSION = 5
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -46,6 +46,39 @@ class Clip:
     out_ms: int
     effect: str = 'none'
     effect_strength: int = 100
+    track_index: int = 0
+    start_ms: int = 0
+
+    @property
+    def duration_ms(self):
+        return self.out_ms - self.in_ms
+
+
+MAX_TRACKS = 8
+
+
+def placements(clips):
+    """V1 ripples; overlays keep their absolute times. Yield back to front."""
+    cursor = 0
+    for clip in clips:
+        if clip.track_index:
+            yield clip.start_ms, clip
+        else:
+            yield cursor, clip
+            cursor += clip.duration_ms
+
+
+def ordered_clips(clips):
+    for c in clips:
+        if (type(c.track_index) is not int or not 0 <= c.track_index < MAX_TRACKS or
+                type(c.start_ms) is not int or not 0 <= c.start_ms <= _MAX_EFFECT_END_MS - c.duration_ms or
+                (not c.track_index and c.start_ms)):
+            raise ValueError('Làn hoặc mốc đặt clip không hợp lệ.')
+    ordered = tuple(sorted(clips, key=lambda c: (c.track_index, c.start_ms)))
+    for left, right in zip(ordered, ordered[1:]):
+        if left.track_index == right.track_index != 0 and left.start_ms + left.duration_ms > right.start_ms:
+            raise ValueError('Hai clip trùng mốc trên cùng làn. Chọn làn khác hoặc dời clip.')
+    return ordered
 
 
 @dataclass(frozen=True)
@@ -91,7 +124,38 @@ class Project:
 
     @property
     def duration_ms(self) -> int:
-        return sum(clip.out_ms - clip.in_ms for clip in self._clips)
+        return max((start + c.duration_ms for start, c in self.placements()), default=0)
+
+    def placements(self):
+        return placements(self._clips)
+
+    def _set_clips(self, clips):
+        ordered = ordered_clips(clips)
+        if self._clips != ordered:
+            self._remember()
+            self._clips = ordered
+
+    def add_track(self, media_id: str, start_ms: int = 0) -> str:
+        media = self._require_media(media_id)
+        lane = max((c.track_index for c in self._clips), default=0) + 1
+        if lane >= MAX_TRACKS:
+            raise ValueError(f'Đã dùng đến làn V{MAX_TRACKS}.')
+        clip = Clip(self._new_id(), media_id, 0, media.duration_ms, track_index=lane, start_ms=start_ms)
+        self._set_clips(self._clips + (clip,))
+        return clip.id
+
+    def move_clip(self, clip_id: str, track_index: int, start_ms: int | None = None) -> None:
+        index, clip = self._require_clip(clip_id)
+        if start_ms is None:
+            if not track_index and not clip.track_index and type(track_index) is int:
+                return
+            start_ms = next(s for s, c in self.placements() if c.id == clip_id) if track_index else 0
+        updated = replace(clip, track_index=track_index, start_ms=start_ms)
+        self._set_clips(self._clips[:index] + self._clips[index + 1:] + (updated,))
+
+    def remove_clip(self, clip_id: str) -> None:
+        index, _ = self._require_clip(clip_id)
+        self._set_clips(self._clips[:index] + self._clips[index + 1:])
 
     @staticmethod
     def probe_video(path: str | Path) -> Media:
@@ -138,8 +202,7 @@ class Project:
     def append(self, media_id: str) -> str:
         media = self._require_media(media_id)
         clip_id = self._new_id()
-        self._remember()
-        self._clips += (Clip(clip_id, media_id, 0, media.duration_ms),)
+        self._set_clips(self._clips + (Clip(clip_id, media_id, 0, media.duration_ms),))
         return clip_id
 
     def split(self, clip_id: str, source_ms: int) -> str:
@@ -147,18 +210,18 @@ class Project:
         if type(source_ms) is not int or not clip.in_ms < source_ms < clip.out_ms:
             raise ValueError('Hãy chọn mốc tách theo mili giây nằm bên trong clip.')
         parts = (replace(clip, out_ms=source_ms),
-                 replace(clip, id=self._new_id(), in_ms=source_ms))
-        self._remember()
-        self._clips = self._clips[:index] + parts + self._clips[index + 1:]
+                 replace(clip, id=self._new_id(), in_ms=source_ms,
+                         start_ms=clip.start_ms + source_ms - clip.in_ms if clip.track_index else 0))
+        self._set_clips(self._clips[:index] + parts + self._clips[index + 1:])
         return parts[1].id
 
     def trim(self, clip_id: str, in_ms: int, out_ms: int) -> None:
         index, clip = self._require_clip(clip_id)
         self._validate_range(in_ms, out_ms, self._media[clip.media_id].duration_ms)
         if (in_ms, out_ms) != (clip.in_ms, clip.out_ms):
-            self._remember()
-            updated = replace(clip, in_ms=in_ms, out_ms=out_ms)
-            self._clips = self._clips[:index] + (updated,) + self._clips[index + 1:]
+            updated = replace(clip, in_ms=in_ms, out_ms=out_ms,
+                              start_ms=clip.start_ms + in_ms - clip.in_ms if clip.track_index else 0)
+            self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
 
     def set_effect(self, clip_id: str, effect: str, strength: int = 100) -> None:
         index, clip = self._require_clip(clip_id)
@@ -187,7 +250,8 @@ class Project:
     def move(self, clip_id: str, new_index: int) -> None:
         """Đưa clip đến chỉ số cuối cùng (từ 0), không để lại khoảng trống."""
         index, clip = self._require_clip(clip_id)
-        if type(new_index) is not int or not 0 <= new_index < len(self._clips):
+        if (clip.track_index or type(new_index) is not int or not 0 <= new_index < len(self._clips)
+                or self._clips[new_index].track_index):
             raise ValueError('Vị trí clip không hợp lệ. Hãy chọn vị trí trong timeline.')
         if index != new_index:
             clips = list(self._clips)
@@ -205,12 +269,10 @@ class Project:
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': _VERSION,
+            'version': _VERSION if any(c.track_index for c in self._clips) else 4,
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
                             'has_audio': media.has_audio} for key, media in self._media.items()},
-            'clips': [{'id': clip.id, 'media_id': clip.media_id,
-                       'in_ms': clip.in_ms, 'out_ms': clip.out_ms, 'effect': clip.effect,
-                       'effect_strength': clip.effect_strength} for clip in self._clips],
+            'clips': [asdict(c) for c in self._clips],
             'effects': [{'id': block.id, 'start_ms': block.start_ms, 'end_ms': block.end_ms,
                          'effect': block.effect, 'strength': block.strength} for block in self._effects],
         }
@@ -249,7 +311,7 @@ class Project:
     def _load(self, payload: bytes) -> None:
         try:
             data = json.loads(payload.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
-            if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in (1, 2, 3, _VERSION):
+            if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in (1, 2, 3, 4, _VERSION):
                 raise ValueError('Phiên bản timeline không được hỗ trợ.')
             if not isinstance(data.get('media'), dict) or not isinstance(data.get('clips'), list):
                 raise ValueError('Thiếu danh sách video hoặc clip.')
@@ -258,7 +320,7 @@ class Project:
                 duration = row['duration_ms']
                 has_audio = row.get('has_audio')
                 if (not media_id.strip() or not isinstance(source, str) or '\x00' in source
-                        or not Path(source).is_absolute() or type(duration) is not int or duration <= 0
+                        or not Path(source).is_absolute() or source.startswith(('\\', '//')) or type(duration) is not int or duration <= 0
                         or (has_audio is not None and type(has_audio) is not bool)):
                     raise ValueError('Thông tin video không hợp lệ.')
                 self._media[media_id] = Media(Path(source), duration, has_audio)
@@ -272,12 +334,16 @@ class Project:
                 filters(effect, strength)
                 clip = Clip(row['id'], row['media_id'], row['in_ms'], row['out_ms'], effect,
                             strength if effect != 'none' else 100)
+                if data['version'] >= 5:
+                    clip = replace(clip, track_index=row['track_index'], start_ms=row['start_ms'])
+                elif row.get('track_index') or row.get('start_ms'):
+                    raise ValueError('Phiên bản cũ không hỗ trợ nhiều làn.')
                 if not isinstance(clip.id, str) or not clip.id.strip() or clip.id in ids:
                     raise ValueError('Mã clip bị thiếu hoặc trùng.')
                 self._validate_range(clip.in_ms, clip.out_ms, self._require_media(clip.media_id).duration_ms)
                 ids.add(clip.id)
                 clips.append(clip)
-            self._clips = tuple(clips)
+            self._clips = ordered_clips(clips)
             if data['version'] >= 4:
                 if not isinstance(data.get('effects'), list):
                     raise ValueError('Thiếu danh sách hiệu ứng timeline.')

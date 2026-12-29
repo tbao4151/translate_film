@@ -10,6 +10,62 @@ from unittest.mock import patch
 from video_edit_project import EffectBlock, Media, Project
 
 
+class LayerTest(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'timeline.json'
+        self.p = Project(self.path)
+        self.video = self.p.add_video(Media(self.path.with_suffix('.mp4'), 2000))
+        self.main = self.p.append(self.video)
+
+    def layer(self, start=0):
+        self.assertTrue(hasattr(self.p, 'add_track'), 'Missing layer placement')
+        return self.p.add_track(self.video, start)
+
+    def test_layers_overlap_without_rippling_and_survive_roundtrip(self):
+        a, b = self.layer(500), self.layer()
+        self.p.trim(a, 100, 1200)
+        self.assertEqual(self.p.duration_ms, 2000)
+        self.p.move_clip(b, 2, 900)
+        self.assertEqual(self.p.duration_ms, 2900)
+        self.assertEqual([(s, c.track_index, c.id) for s, c in self.p.placements()],
+                         [(0, 0, self.main), (600, 1, a), (900, 2, b)])
+        self.p.save()
+        self.assertEqual(Project(self.path).clips, self.p.clips)
+        self.assertTrue(self.p.undo())
+        self.assertEqual(self.p.duration_ms, 2000)
+
+    def test_split_move_and_delete_are_atomic(self):
+        a = self.layer(200)
+        b = self.p.split(a, 500)
+        before = self.p.clips
+        self.assertEqual(before[-1].start_ms, 700)
+        for lane, start in ((True, 0), (-1, 0), (8, 0), (2, -1), (1, 699), (2, 2**31)):
+            with self.subTest(lane=lane, start=start), self.assertRaises(ValueError):
+                self.p.move_clip(b, lane, start)
+        self.p.move_clip(b, 0)
+        self.assertEqual([c.id for c in self.p.clips], [self.main, b, a])
+        self.p.undo()
+        self.assertEqual(self.p.clips, before)
+        self.p.remove_clip(a)
+        self.assertEqual(self.p.clips[-1].start_ms, 700)
+        self.p.undo()
+        self.p.undo()
+        self.assertEqual(len(self.p.clips), 2)
+
+    def test_reject_invalid_layer_manifests(self):
+        a = self.layer()
+        self.p.split(a, 500)
+        self.p.save()
+        data = json.loads(self.path.read_text('utf-8'))
+        for key, bad in [('track_index', 9), ('track_index', False), ('start_ms', 499),
+                         ('start_ms', -1), ('start_ms', 2**31), ('id', a)]:
+            with self.subTest(key=key, bad=bad):
+                payload = {**data, 'clips': data['clips'][:-1] + [{**data['clips'][-1], key: bad}]}
+                self.path.write_text(json.dumps(payload), encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    Project(self.path)
+
+
 class TimedEffectTest(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
