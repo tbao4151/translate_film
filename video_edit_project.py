@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import engine
 from video_edit_effects import filters
+from video_edit_keyframes import Keyframe, pose_at
 
 
 _VERSION = 5
@@ -53,10 +54,14 @@ class Clip:
     y: int = 50
     scale: int = 100
     opacity: int = 100
+    keyframes: tuple[Keyframe, ...] = ()
+
+    def pose(self, source_ms):
+        return pose_at(self.keyframes, source_ms) if self.keyframes else (self.x, self.y, self.opacity)
 
     @property
     def advanced(self):
-        return bool(self.track_index or (self.x, self.y, self.scale, self.opacity) != (50, 50, 100, 100))
+        return bool(self.track_index or self.keyframes or (self.x, self.y, self.scale, self.opacity) != (50, 50, 100, 100))
 
     @property
     def duration_ms(self):
@@ -79,6 +84,8 @@ def placements(clips):
 
 def ordered_clips(clips):
     for c in clips:
+        if len(c.keyframes) > 64 or any(a.time >= b.time for a, b in zip(c.keyframes, c.keyframes[1:])):
+            raise ValueError('Tối đa 64 keyframe mỗi clip, theo mốc tăng dần.')
         if (any(type(v) is not int or not 0 <= v <= 100 for v in (c.x, c.y, c.opacity)) or
                 type(c.scale) is not int or not 1 <= c.scale <= 200):
             raise ValueError('X, Y, độ hiện: 0–100%; kích thước: 1–200%.')
@@ -168,6 +175,20 @@ class Project:
     def set_transform(self, clip_id, x, y, scale, opacity):
         index, clip = self._require_clip(clip_id)
         updated = replace(clip, x=x, y=y, scale=scale, opacity=opacity)
+        self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
+
+    def set_keyframe(self, clip_id, source_ms, x, y, opacity):
+        index, clip = self._require_clip(clip_id)
+        key = Keyframe(source_ms, x, y, opacity)
+        if not clip.in_ms <= source_ms <= clip.out_ms:
+            raise ValueError('Đặt vạch trong clip để thêm keyframe.')
+        keys = [k for k in clip.keyframes if k.time != source_ms] + [key]
+        updated = replace(clip, keyframes=tuple(sorted(keys, key=lambda k: k.time)))
+        self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
+
+    def remove_keyframe(self, clip_id, source_ms):
+        index, clip = self._require_clip(clip_id)
+        updated = replace(clip, keyframes=tuple(k for k in clip.keyframes if k.time != source_ms))
         self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
 
     def remove_clip(self, clip_id: str) -> None:
@@ -366,7 +387,10 @@ class Project:
                 if data['version'] >= 5:
                     clip = replace(clip, track_index=row['track_index'], start_ms=row['start_ms'],
                                    x=row.get('x', 50), y=row.get('y', 50), scale=row.get('scale', 100),
-                                   opacity=row.get('opacity', 100))
+                                   opacity=row.get('opacity', 100),
+                                   keyframes=tuple(Keyframe(**k) for k in row.get('keyframes', [])))
+                    if any(k.time > self._require_media(clip.media_id).duration_ms for k in clip.keyframes):
+                        raise ValueError('Keyframe ngoài nguồn.')
                 elif row.get('track_index') or row.get('start_ms'):
                     raise ValueError('Phiên bản cũ không hỗ trợ nhiều làn.')
                 if not isinstance(clip.id, str) or not clip.id.strip() or clip.id in ids:

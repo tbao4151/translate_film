@@ -233,6 +233,10 @@ class VideoEditor(tk.Toplevel):
             field.pack(side='right')
             field.bind('<Return>', lambda _: self.apply_transform())
         self.transform_button = self._button(layer, 'Áp dụng lớp', self.apply_transform, fill='x', pady=3)
+        marks = tk.Frame(layer, bg=PANEL)
+        marks.pack(fill='x')
+        self.key_button = self._button(marks, '◆ Đặt mốc', self.set_key, side='left')
+        self.drop_key_button = self._button(marks, 'Bỏ mốc', lambda: self.set_key(True), side='right')
         self.remove_button = self._button(layer, 'Xóa clip', self.remove_clip, fill='x', pady=3)
         self.fx_label = self._label(timed, 'Chọn khối trên làn FX', fg=ACCENT, wraplength=190)
         self.fx_label.pack(anchor='w')
@@ -640,6 +644,23 @@ class VideoEditor(tk.Toplevel):
                 return
             self._refresh()
 
+    def set_key(self, remove=False):
+        if not self._resolve_pending() or not (selected := self._selected()):
+            return
+        start, clip = selected
+        source = clip.in_ms + self.position_ms - start
+        try:
+            if remove:
+                self.project.remove_keyframe(clip.id, source)
+            else:
+                x, y, _, opacity = self.transform_vars
+                self.project.set_keyframe(clip.id, source, int(x.get()), int(y.get()), int(opacity.get()))
+        except ValueError as exc:
+            self.notice.set(str(exc))
+            return
+        self._refresh()
+        self.notice.set('Đã bỏ mốc' if remove else 'Đã đặt mốc X, Y và độ hiện')
+
     def remove_clip(self):
         if self._selected() and self._resolve_pending():
             self.project.remove_clip(self.selected)
@@ -703,6 +724,9 @@ class VideoEditor(tk.Toplevel):
         for control, enabled in (
             (self.append_button, bool(self.media_list.selection())),
             (self.layer_button, bool(self.media_list.selection())),
+            (self.key_button, has_clip and start <= self.position_ms <= start + clip.duration_ms),
+            (self.drop_key_button, has_clip and any(k.time == clip.in_ms + self.position_ms - start
+                                                    for k in clip.keyframes)),
             (self.transform_button, has_clip), (self.remove_button, has_clip),
             (self.add_fx_button, self.position_ms < self.project.duration_ms),
             (self.trim_button, has_clip), (self.in_entry, has_clip), (self.out_entry, has_clip),
@@ -991,6 +1015,11 @@ class VideoEditor(tk.Toplevel):
                 if right - left >= 3 * TRIM_GRIP:
                     for x in (left + 3, right - 4):
                         canvas.create_line(x, 56 + y, x, 72 + y, fill=ACCENT if on else MUTED, width=2)
+                for key in clip.keyframes:
+                    if clip.in_ms <= key.time <= clip.out_ms:
+                        x, cy = self._x(start + key.time - clip.in_ms), y + 48
+                        canvas.create_polygon(x-5, cy, x, cy-5, x+5, cy, x, cy+5,
+                                              fill='#ffd784', tags='keyframe')
                 if right - left > 35:
                     title = f'{index:02d}   {media[clip.media_id].path.stem}'
                     chars = max(1, int((right - left - 16) / 8))
@@ -1196,6 +1225,13 @@ class VideoEditor(tk.Toplevel):
                 self.selected = clip.id
                 self._inspector()
                 self._draw_timeline()
+            if clip.keyframes and self.timeline.canvasy(event.y) - self._rows + clip.track_index * 60 < 55:
+                for key in clip.keyframes:
+                    at = start + key.time - clip.in_ms
+                    if clip.in_ms <= key.time <= clip.out_ms and abs(self._x(at) - self.timeline.canvasx(event.x)) < 7:
+                        self.seek(at)
+                        self.inspector_tabs.select(3)
+                        return
             edge = self._trim_edge(event, match)
             if edge is not None:
                 self._pause()
@@ -1306,6 +1342,11 @@ class VideoEditor(tk.Toplevel):
     def _set_position(self, position_ms):
         total = self.project.duration_ms
         self.position_ms = max(0, min(total, position_ms))
+        if (selected := self._selected()) and selected[1].keyframes:
+            start, clip = selected
+            x, y, opacity = clip.pose(clip.in_ms + self.position_ms - start)
+            for var, value in zip(self.transform_vars, (x, y, clip.scale, opacity)):
+                var.set(round(value))
         self.clock.set(f'{_clock(self.position_ms)}  /  {_clock(total)}')
         self._draw_cursor()
         self._controls()
@@ -1395,6 +1436,9 @@ class VideoEditor(tk.Toplevel):
                 continue
             if self._effect_drag == clip.id:
                 clip = replace(clip, effect_strength=self._effect_level.get())
+            if clip.keyframes:
+                x, y, opacity = clip.pose(position)
+                clip = replace(clip, x=x, y=y, opacity=opacity)
             layers.append((clip, media[clip.media_id], position))
         width = max(120, min(960, self.preview.winfo_width() - 4))
         height = max(68, min(650, self.preview.winfo_height() - 4))

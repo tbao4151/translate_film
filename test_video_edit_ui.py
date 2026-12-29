@@ -74,6 +74,22 @@ class VideoEditUI(unittest.TestCase):
 
         self.wait_for(lambda: editor.preview_image is not previous and has_color())
 
+    def test_keyframe_buttons_drive_real_preview(self):
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        self.assertTrue(hasattr(e, 'key_button'))
+        e.key_button.invoke()
+        e.seek(1000)
+        e.transform_vars[3].set(0)
+        e.key_button.invoke()
+        e.seek(500)
+        self.wait_for(lambda: not e._preview_busy and e.preview_image)
+        self.assertAlmostEqual(e.preview_image.get(80, 80)[0], 127, delta=10)
+        self.assertEqual(len(e.timeline.find_withtag('keyframe')), 2)
+        e.seek(1000)
+        e.drop_key_button.invoke()
+        self.assert_preview(e, 500, 0)
+
     def test_overlay_at_cursor_preview_drag_delete_and_undo(self):
         e = self.open_editor()
         self.wait_for(lambda: e.project.clips)

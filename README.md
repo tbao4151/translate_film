@@ -142,11 +142,13 @@ Kéo hai vách dọc để đổi độ rộng kho video hoặc bảng thuộc t
 
 8. **Lớp phủ:** nhập video hoặc PNG/JPEG tĩnh (tối đa 32 triệu điểm ảnh; ảnh dài 5 giây, có thể cắt ngắn). Đặt vạch, chọn tệp, bấm **+ Lớp phủ tại vạch**. V2–V8 ở trên V1, làn cao hơn che làn thấp hơn. Mặc định lớp mới ở giữa và bằng 50% khung. Trong tab **Lớp**, nhập tâm X/Y và độ hiện 0–100%, kích thước 1–200%, bấm **Áp dụng lớp**. Bấm **Xóa clip** để bỏ khỏi timeline. Kéo thân để dời thời điểm hoặc chuyển giữa các làn đang có; thả về V1 sẽ nối vào cuối. Lăn chuột hoặc kéo thanh dọc để xem các làn khuất. Không cho hai clip cùng làn phủ đè nhau. V1 tự dồn, các lớp giữ mốc riêng; phim dài tới cuối lớp cuối cùng, nền trống có màu đen. Ảnh và nhiều làn cần timeline v5, không mở bằng bản cũ. Chạy lại `setup.bat` để cài Pillow nếu vừa nâng cấp.
 
+9. **Keyframe:** chọn clip, đặt vạch, nhập tâm X/Y và độ hiện trên tab **Lớp**, nhấn **◆ Đặt mốc**. Lặp lại ở mốc khác. Bấm hình thoi để tới mốc, đặt lại hoặc **Bỏ mốc**. Nội suy tuyến tính, giữ giá trị ngoài hai đầu. Mốc bám thời gian nguồn khi tách/cắt, tối đa 64 mốc mỗi clip; kích thước vẫn cố định. Khi đã có mốc, dùng **Đặt mốc** thay vì **Áp dụng lớp** cho ba giá trị động.
+
 ![Bàn dựng BaoNghia EditVideo trên Windows với ảnh PNG ở làn V2](screenshots/14-ban-dung-da-lan.png)
 
 Dùng FFmpeg, FFprobe, FFplay và PyAV từ bộ cài hiện có; mọi thao tác chạy cục bộ. Hỗ trợ các tệp video đơn như MP4, MOV, MKV và WebM; không nhận URL hay danh sách phát. Clip đã xác định không có luồng tiếng sẽ phát im lặng. Nếu có hình nhưng không có tiếng, kiểm tra nút **Bật tiếng**, thiết bị phát mặc định và `where ffplay`. Khi thiếu FFplay hoặc tiến trình âm thanh trả mã lỗi, bàn dựng báo ở thanh trạng thái và vẫn phát hình. Không cần tạo tệp nghe thử. Tiếng có thể vào trễ hoặc ngắt ngắn tại điểm nối do hình và tiếng dùng bộ đệm riêng; clip rất ngắn có thể hết trước khi tiếng kịp phát.
 
-**Chưa có chồng nhiều khối FX, ramp đầu/cuối, keyframe, chuyển cảnh, trộn âm, làn phụ đề/giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
+**Chưa có chồng nhiều khối FX, ramp đầu/cuối, chuyển cảnh, trộn âm, làn phụ đề/giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
 
 ### Biên tập video bằng Concat
 
@@ -363,7 +365,7 @@ Mặc định dự án lưu tại `~/VietsubStudio/output`. Mỗi video có thư
 
 ## 6. Kiểm thử và nguồn tham khảo
 
-Xem `TEST_REPORT.md`. Trên Windows, chạy `test.bat` cho bộ hồi quy ngoại tuyến. Để kiểm tra riêng bàn dựng, chạy `.venv\Scripts\python.exe -m unittest -v test_video_edit_project test_video_edit_ui test_video_edit_export test_video_edit_audio`. Các bài phát tiếng tự động dùng SDL dummy, không kiểm tra loa thật. Trên Linux có thể dùng `xvfb-run -a python -m unittest -v test_ui test_video_edit_ui` cho các bài giao diện. Các bài kiểm tra ASR/dịch giả lập trong bộ ngoại tuyến không chấm độ chính xác mô hình.
+Xem `TEST_REPORT.md`. Trên Windows, chạy `test.bat` cho bộ hồi quy ngoại tuyến. Để kiểm tra riêng bàn dựng, chạy `.venv\Scripts\python.exe -m unittest -v test_video_edit_project test_video_edit_keyframes test_video_edit_ui test_video_edit_export test_video_edit_audio`. Các bài phát tiếng tự động dùng SDL dummy, không kiểm tra loa thật. Trên Linux có thể dùng `xvfb-run -a python -m unittest -v test_ui test_video_edit_ui` cho các bài giao diện. Các bài kiểm tra ASR/dịch giả lập trong bộ ngoại tuyến không chấm độ chính xác mô hình.
 
 Mã tích hợp tham khảo tài liệu công khai, không sao chép mã dự án bên ngoài:
 - [Faster Whisper](https://github.com/SYSTRAN/faster-whisper): VAD, CUDA, INT8.
@@ -457,6 +459,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — Khôi phục bộ mã nguồn và log Windows (vmnghia) | Bổ sung các mô-đun, bài thử, ảnh mẫu và hướng dẫn còn thiếu cho bàn dựng, Concat, làm sạch, lồng tiếng và cấu hình AI. `test.bat` dùng UTF-8; console cũ chỉ thay ký tự không mã hóa được bằng mã thoát, không bỏ dấu trên giao diện. | Kết quả kiểm thử theo từng mốc ở TEST_REPORT.md. Chưa xác minh tương đương CapCut. |
 | 2.1.0 RC1 — Mô hình lớp phủ (vmnghia) | Thêm các làn độc lập V2–V8, dời, cắt, tách và hoàn tác; giữ timeline đơn ở v4, nhiều làn lưu v5. | Mốc nội bộ, chưa nối giao diện và bộ xuất. |
 | 2.1.0 RC1 — Ghép nhiều làn (vmnghia) | Thêm video, ảnh và kéo giữa các làn; chỉnh vị trí, kích thước, độ hiện. Ghép ảnh trong khung xem và MP4. | Lúc này mới xuất tiếng V1. |
+| 2.1.0 RC1 — Keyframe (vmnghia) | Đặt, sửa và xóa mốc cho tâm và độ hiện trong preview và MP4. | Chưa có đường cong tùy biến. |
 
 [Thiết kế làm sạch video, từ điển hot trend và lồng tiếng](docs/superpowers/specs/2026-12-27-video-cleanup-trend-dubbing-design.md), [kế hoạch đợt 1](docs/superpowers/plans/2026-12-27-video-cleanup-phase-1.md) và [kế hoạch lồng tiếng tùy chọn](docs/superpowers/plans/2026-12-27-omnivoice-optional-dubbing.md) là tài liệu phát triển. Xem [TEST_REPORT.md](TEST_REPORT.md) để phân biệt bài kiểm thử dùng mô hình giả lập với phép xuất trên clip tổng hợp bằng OmniVoice thật.
 

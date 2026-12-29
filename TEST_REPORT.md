@@ -10,6 +10,8 @@ Windows 11 build 26300, Python 3.12.10 trong môi trường Vietsub, Tk 8.6.15, 
 
 - Ba ca lớp mới (`test_overlay_at_cursor_preview_drag_delete_and_undo`, `test_layers_are_composited_only_inside_their_intervals`, `test_transparent_png_layer_position_size_opacity_and_gap`): 0 đạt, 3 thất bại, 0 bỏ qua trước sửa; còn lỗi danh sách rỗng khi chỉ có ảnh ở lượt tích hợp. `python -X utf8 -m unittest -q test_video_edit_project test_video_edit_export`: **44 đạt, 0 lỗi, 0 bỏ qua** (30,592 s). `python -X utf8 -m unittest -q test_video_edit_ui`: **37 đạt, 1 thất bại** (`test_rotated_video_previews_in_portrait`), sau khi tách lại đường xem video đơn **38 đạt, 0 lỗi, 0 bỏ qua** (66,695 s). `python -X utf8 -` chạy App thật: 1 smoke đạt, 0 lỗi, 0 bỏ qua. Nhập PNG tự vẽ vào `testsrc2`, đặt ở 1,500 s, tâm 72/33%, kích thước 36%, độ hiện 95%, lưu, chụp riêng HWND bằng Pillow 13.0.0 (ảnh 14). Không đo tốc độ trên phim dài.
 
+- Xác nhận `python -X utf8 -m unittest -q test_video_edit_ui test_video_edit_export`: **56 đạt, 0 lỗi, 0 bỏ qua**. `python -X utf8 -m unittest -q test_video_edit_keyframes test_video_edit_ui.VideoEditUI.test_keyframe_buttons_drive_real_preview test_video_edit_export.TimelineExportTest.test_keyframed_motion_and_opacity_are_visible_in_export`: trước 0 đạt, 4 thất bại; sau **4 đạt, 0 lỗi, 0 bỏ qua** (3,646 s). Đo pixel của chuyển động và độ hiện, không thử keyframe cho kích thước.
+
 ## BaoNghia EditVideo — làn hiệu ứng theo đoạn
 
 - Môi trường chính: Windows 11 Home x64 build 26300, `.venv` Python 3.12.10, Tk 8.6.15, FFmpeg/FFplay 9.1 và PyAV 18.1.1. `compile()` kiểm tra 53 tệp Python; `git diff --check` đạt. `.venv/Scripts/python.exe -X utf8 check_audio_decode.py`: `Audio decoder OK (PyAV 18.1.1)`.

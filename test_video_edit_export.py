@@ -80,6 +80,19 @@ class TimelineExportTest(unittest.TestCase):
                           '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1')
         return max(map(abs, array('h', pcm)))
 
+    def test_keyframed_motion_and_opacity_are_visible_in_export(self):
+        from video_edit_project import Project
+        p = Project(self.dest.with_suffix('.json'))
+        a = p.add_track(p.add_video(self.media['portrait']), 200)
+        self.assertTrue(hasattr(p, 'set_keyframe'))
+        p.set_keyframe(a, 0, 25, 50, 100)
+        p.set_keyframe(a, 1000, 75, 50, 0)
+        self.export(p.media, p.clips)
+        self.assertGreater(self.pixel('0.2', 320, 360)[2], 225)
+        self.assertLess(self.pixel('0.2', 640, 360)[2], 12)
+        self.assertAlmostEqual(self.pixel('0.7', 640, 360)[2], 127, delta=12)
+        self.assertLess(self.pixel('1.3', 960, 360)[2], 12)
+
     def test_layers_are_composited_only_inside_their_intervals(self):
         clips = (Clip('base', 'landscape', 0, 1000),
                  Clip('blue', 'portrait', 0, 500, track_index=1, start_ms=200))

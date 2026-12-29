@@ -144,9 +144,19 @@ def _render_scene(media, clips, effects, inputs, output, job):
                  f"scale=w='max(2,trunc(min({w},{h}*dar)/2)*2)':h='max(2,trunc(min({h},{w}/dar)/2)*2)'",
                  'setsar=1', 'format=rgba']
         chain.extend(f'{name}={args}' for name, args in filters(clip.effect, clip.effect_strength))
-        chain.extend(['format=rgba', f'colorchannelmixer=aa={clip.opacity / 100}'])
+        x, y, opacity = clip.x, clip.y, clip.opacity
+        if clip.keyframes:
+            from video_edit_keyframes import expression
+            clock = f't*1000-{start}+{clip.in_ms}'
+            x = expression(clip.keyframes, 'x', clock)
+            y = expression(clip.keyframes, 'y', clock)
+            opacity = expression(clip.keyframes, 'opacity', clock.replace('t', 'T'))
+            chain.append("format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
+                         f"a='alpha(X,Y)*({opacity})/100',format=rgba")
+        else:
+            chain.extend(['format=rgba', f'colorchannelmixer=aa={opacity / 100}'])
         graph.append(f'[{i}:{video}]' + ','.join(chain) + f'[layer{i}]')
-        graph.append(f'[{picture}][layer{i}]overlay=x=W*{clip.x}/100-w/2:y=H*{clip.y}/100-h/2:'
+        graph.append(f"[{picture}][layer{i}]overlay=x='W*({x})/100-w/2':y='H*({y})/100-h/2':"
                      f"eof_action=pass:enable='gte(t,{first}/30)*lt(t,{stop}/30)'[stack{i}]")
         picture = f'stack{i}'
         if audio is not None and not clip.track_index:

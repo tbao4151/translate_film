@@ -40,9 +40,9 @@ jobs:
         run: python -m compileall -q -x "[/\\\\]\\.git" .
       - name: Full offline suite (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_cloud_ai test_manual_subtitles test_video_review test_video_cleanup_plan test_video_cleanup_scan test_video_cleanup_render test_video_dubbing test_video_dub_timeline test_video_dub_export test_video_dub_ui test_editor_handoff test_concat_dubbing test_video_edit_project test_video_edit_ui test_video_edit_audio test_video_edit_export
+        run: xvfb-run -a python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_cloud_ai test_manual_subtitles test_video_review test_video_cleanup_plan test_video_cleanup_scan test_video_cleanup_render test_video_dubbing test_video_dub_timeline test_video_dub_export test_video_dub_ui test_editor_handoff test_concat_dubbing test_video_edit_project test_video_edit_keyframes test_video_edit_ui test_video_edit_audio test_video_edit_export
       - name: Full offline suite (Windows)
         if: runner.os == 'Windows'
-        run: python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_cloud_ai test_manual_subtitles test_video_review test_video_cleanup_plan test_video_cleanup_scan test_video_cleanup_render test_video_dubbing test_video_dub_timeline test_video_dub_export test_video_dub_ui test_editor_handoff test_concat_dubbing test_video_edit_project test_video_edit_ui test_video_edit_audio test_video_edit_export
+        run: python -m unittest -v test_engine test_ui test_ocr test_pipeline test_ollama_recovery test_repair_subtitles test_context_review test_cloud_ai test_manual_subtitles test_video_review test_video_cleanup_plan test_video_cleanup_scan test_video_cleanup_render test_video_dubbing test_video_dub_timeline test_video_dub_export test_video_dub_ui test_editor_handoff test_concat_dubbing test_video_edit_project test_video_edit_keyframes test_video_edit_ui test_video_edit_audio test_video_edit_export
       - name: Chrome video and audio browser smoke test
         run: python -m unittest -v test_video_review_browser
