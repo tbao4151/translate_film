@@ -43,6 +43,48 @@ Windows 11 build 26300, Python 3.12.10 trong môi trường Vietsub, Tk 8.6.15, 
 - Lệnh hồi quy ngoại tuyến ở mục **Tốc độ clip** thêm `test_video_edit_voice` sau `test_video_edit_audio` (25 mô-đun, gồm `test_engine` và `test_ui`, Concat 0.2.15): **483 đạt, 0 thất bại, 0 lỗi, 0 bỏ qua** trong 384,965 s. `python -X utf8 -c` với `compile()` trên 59 tệp Python gốc, `python -X utf8 check_audio_decode.py` và `git diff --check` đạt.
 - Thử AI cục bộ: `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 python -X utf8 smoke_ai.py <clip-tổng-hợp.mp4> --seconds 10 --whisper small --device cpu --translator nllb --output <thư-mục-tạm>`: **1 đạt, 0 lỗi, 0 bỏ qua**. Tạo giọng Quan thoại từ lời tự viết bằng OmniVoice trên CPU, ghép vào `testsrc2` bằng FFmpeg. Whisper small nhận 1 câu, NLLB-200 distilled 600M dịch 1 câu, tạo SRT và MP4 thành công. **Không đạt yêu cầu nếu coi đó là kiểm định ngữ nghĩa:** `你好` thành “Được rồi” thay vì “Xin chào” dù báo cáo QC không gắn cờ. Cần duyệt lời trước khi tạo giọng. Không dùng phim người dùng.
 
+### Đo mốc ban đầu cho bàn dựng — Windows, 29/12/2026
+
+Sau tối ưu ảnh và **trước** các ca sửa theo rà soát, lệnh hồi quy 25 mô-đun ở mục giọng Việt: **485 đạt, 0 lỗi, 0 bỏ qua** (353,592 s).
+
+Tại `335654d`, nhóm `python -X utf8 -m unittest -q -k test_voice test_video_edit_voice test_video_edit_ui test_video_edit_audio test_video_edit_export` đạt **14/14, 0 lỗi, 0 bỏ qua**. Đo thêm bằng `python -X utf8 -u -` với trình điều khiển tạm: **5 lượt hoàn thành, 0 lỗi, 0 bỏ qua**. Mỗi lượt mở App mới, cửa sổ dựng 1200 × 740. Dùng `testsrc2` H.264 640 × 360, 4 s, 30 fps, GOP 30, không tiếng. Các lớp phủ cùng nguồn hoặc cùng một PNG 1280 × 720, kích thước 50%, độ hiện 72%, 4 câu giống nhau dài 1 s/câu khi bật chữ. Sau khung đầu, tua 32 lần tới `(i × 1579) % 3960` ms (i = 1…32), đợi ảnh Tk mới rồi mới tua tiếp. Thời gian xuất gồm kiểm tra và ghi MP4. RAM là `GetProcessMemoryInfo` của từng tiến trình: working set App sau tua và đỉnh riêng của FFmpeg, **không cộng** hai số.
+
+| Cảnh | Tua trung vị / P90 (ms) | App sau tua (MiB) | Xuất (s) | FFmpeg đỉnh (MiB) |
+|---|---:|---:|---:|---:|
+| V1 không chữ | 33,7 / 45,5 | 79,0 | 1,18 | 279,2 |
+| V1 có chữ | 44,6 / 65,6 | 81,3 | 1,76 | 282,9 |
+| 8 video có chữ | 171,6 / 255,1 | 108,5 | 3,51 | 357,6 |
+| V1 + 7 ảnh có chữ | 191,7 / 221,9 | 81,4 | 7,78 | 339,6 |
+| Lặp V1 + 7 ảnh | 167,0 / 170,7 | 80,7 | 7,15 | 337,2 |
+
+**Sau khi tối ưu ảnh tĩnh:** cùng lệnh và cùng cảnh V1 + 7 ảnh + chữ, 2 lượt sau thay đổi bộ đệm và dùng chung PNG trung gian: tua trung vị 44,8 / 44,6 ms, xuất 6,94 / 7,02 s. Sau khi chuyển khâu co và lọc ảnh tĩnh lên trước bước lặp khung của FFmpeg, 2 lượt nữa: tua trung vị **45,2 / 45,9 ms**, P90 65,1 / 66,2 ms; xuất **2,51 / 2,50 s**; App sau tua 80,8 / 81,8 MiB; đỉnh FFmpeg **312,6 / 312,4 MiB**. Tổng 4 lượt hoàn thành, 0 lỗi, 0 bỏ qua. RAM App sau tua gần như không đổi ở mẫu này.
+
+- `python -X utf8 -u -` với `cProfile`: sửa lỗi trùng tên biến của trình đo tạm rồi đo được 2,931 s cho `resize` trong 4,753 s trên 32 lần dựng khung trước tối ưu. `python -X utf8 -` chèn `showinfo` ngay sau khâu co một PNG đơn sắc dài 2 s: ban đầu 1 thất bại (60 lần thay vì 1), sau sửa 1 đạt (1 lần), 0 bỏ qua.
+- `python -X utf8 -m unittest -q -k test_still_ test_video_edit_ui test_video_edit_export`: trước sửa 2 thất bại (4 lượt đọc PNG, 2 ảnh trung gian), sau sửa 2 đạt. Thêm `-k test_transparent_png -k test_slowed_transition -k test_layers_are`: **5 đạt, 0 lỗi, 0 bỏ qua** (15,766 s). Kiểm tra thay đổi tệp, hiệu ứng, kích thước, alpha, ánh xạ mốc và keyframe riêng.
+
+- `python -X utf8 -` mở lần lượt 24 PNG ở mức 50% và 200% tại khung xem 960 × 540: **1 lượt đạt, 0 lỗi, 0 bỏ qua**. Không quá 8 ảnh hoặc 12 MiB dữ liệu RGBA giữ lại (đỉnh quan sát 11.923.200 byte), xóa được tệp gốc ngay sau khi đọc và giải phóng bộ đệm khi đóng. Không phải giới hạn toàn bộ RAM ứng dụng.
+- Đối chiếu `python -X utf8 -u -` với hai mô-đun xem/xuất từ `git show 335654d:<tệp>`: **1 lượt đạt, 0 lỗi, 0 bỏ qua**. Dự án 2 s gồm JPEG, PNG trong suốt lặp lại, hòa tan, tông ấm/lạnh, đơn sắc, mờ, keyframe vị trí và độ hiện, phụ đề. **60/60** ảnh xem PPM 512 × 288 bằng nhau theo byte; **60/60** khung hình MP4 sau giải mã khớp `ffmpeg -an -f framemd5 -`.
+
+Một lượt bổ sung với 7 PNG **khác nhau** sau tối ưu, trong lúc chạy hồi quy: tua trung vị 59,1 ms, P90 75,4 ms; xuất 2,92 s, App 81,9 MiB, FFmpeg 312,4 MiB (1 đạt, 0 lỗi, 0 bỏ qua). Đây là mẫu ngắn trên một máy, có biến động giữa các lượt, không phải cam kết hiệu năng phim dài hay so sánh với CapCut.
+
+### Sửa sau rà soát bàn dựng — Windows, 29/12/2026
+
+Rà soát độc lập mã `e952a6d..335654d`. Cùng môi trường Windows ở trên, các nhóm sau chạy bằng `python -X utf8 -m unittest -q`, không cộng dồn số ca trùng nhau:
+
+- `-k test_cut_ -k test_voice_refuses -k test_split_can_add test_video_edit_export test_video_edit_voice test_video_edit_keyframes`: trước sửa 0 đạt, 5 thất bại; sau sửa **5 đạt, 0 lỗi, 0 bỏ qua**. Ở 1 fps, giữ 250–750 ms phải còn hình đỏ cả 15 khung, không lấy hình xanh ở giây 1 dù chỉnh âm lượng hoặc tốc độ. Nguồn PCM chỉ có tiếng từ 1,050 s, cắt ở 1,050 s: trước sửa đỉnh giải mã 2.900, sau sửa dưới 10. Sửa thêm chặn `[CHƯA DỊCH]` ở MP4 và giọng, giải phóng chỗ cho mốc mới khi tách clip có 64 mốc ẩn.
+- `-k test_preview_alpha_movie -k test_preview_releases -k test_pending_trim_does test_video_edit_ui`: 0 đạt, 3 thất bại, sau sửa **3 đạt, 0 lỗi, 0 bỏ qua**. Đo pixel MOV qtrle có alpha và hiệu ứng, kiểm tra tệp đóng khi trở về V1 hoặc xóa hết, giữ giá trị nhập trước khi giải quyết mốc cắt. Nhóm 8 ca trên chạy chung đạt 8/8 (9,377 s). `test_video_edit_export` ở mốc trước khi chia phần: **31 đạt, 0 lỗi, 0 bỏ qua** (59,594 s).
+- `-k test_many_cuts test_video_edit_audio test_video_edit_export`: 0 đạt, 2 thất bại (lệnh nghe thử 295.824 byte UTF-16 và MP4 mở quá nhiều đầu vào), sau chia phần **2 đạt, 0 lỗi, 0 bỏ qua**. Nghe thử 300 đoạn 40 ms từ 15 ms, kiểm độ dài PCM và tín hiệu ở 6 điểm. MP4 60 đoạn + ảnh phủ, tiếng clip, hòa tan, FX, chữ và giọng: 6,4 s, xác minh màu và mức tiếng sau khi nối.
+- `-k test_cut_30fps -k test_many_cuts_report test_video_edit_export test_video_edit_audio`: 1 lỗi thiết lập (trùng tên nguồn/đích), 1 thất bại (không báo lỗi nguồn mất ở luồng nền). Đổi tên nguồn thử: 1 thất bại do làm tròn lên sau khi quy đổi PTS sang micro giây. Sau sửa `-k test_cut_30fps -k test_cut_low_fps test_video_edit_export`: **2 đạt**. `-k test_many_cuts_report -k test_many_cuts_preview -k test_voice_pipe -k test_many_ramps test_video_edit_audio`: **4 đạt**. `-k test_many_cuts_boundary -k test_cut_audio_excludes test_video_edit_export`: **2 đạt**, thử tách phần ngay giữa chuyển cảnh và giọng, không lấy tiếng trước mốc đầu. Không lỗi, không bỏ qua ở ba lượt sau sửa.
+
+- Sau toàn bộ thay đổi, `-k test_cut_ -k test_voice_refuses -k test_split_can_add -k test_preview_alpha_movie -k test_preview_releases -k test_pending_trim_does -k test_many_cuts -k test_still_ test_video_edit_ui test_video_edit_export test_video_edit_voice test_video_edit_keyframes test_video_edit_audio`: **16 đạt, 0 lỗi, 0 bỏ qua** (32,749 s). Chạy lại phép so ảnh với `335654d` ở trên: **60/60** khung xem và **60/60** khung MP4 khớp.
+- `python -X utf8 -u -` xuất thử 300 lần cắt 100 ms cùng nguồn tên dài, xen kẽ đỏ/im và xanh lá/440 Hz ở âm lượng 75%: **1 đạt, 0 lỗi, 0 bỏ qua**, 26,06 s xuất 30 s. 14 lệnh FFmpeg, nhiều nhất 24 đầu vào/lệnh, dài nhất 23.688 đơn vị UTF-16. Cả 900 khung đúng màu, PCM và AAC giải mã đều 1.440.000 mẫu/kênh. Đo 40 ms giữa mỗi đoạn: đỉnh im bằng 0, đỉnh nhỏ nhất trong đoạn có tiếng lần lượt 2.175 và 2.173. Không đo độ trễ loa hoặc bảo đảm mọi dự án mật độ cao.
+
+- Chạy lại `python -X utf8 -u -` với phép thử OmniVoice CPU thật qua App như trên, ảnh chỉ lưu tạm: **1 đạt, 0 lỗi, 0 bỏ qua**. Lượt này tạo trong 48,62 s, WAV 42.960 mẫu, giữ mốc đầu 2,250 s và 85%, kết thúc 4,040 s. Đỉnh trước/trong/sau của PCM là 0 / 9.847 / 0, của AAC là 0 / 9.844 / 0, đều 384.000 mẫu/kênh. Kết quả sinh có thể khác giữa các lượt.
+
+- Đo lại bằng `python -X utf8 -u -` sau sửa, cùng cảnh V1 + 7 ảnh lặp + chữ: **1 đạt, 0 lỗi, 0 bỏ qua**. Tua trung vị 45,4 ms, P90 65,2 ms, xuất 2,50 s. App sau tua 80,4 MiB, đỉnh riêng FFmpeg 313,6 MiB. Chưa tối ưu bộ nhớ lịch sử hoàn tác khi sửa hàng nghìn câu trong một phiên.
+
+**Hồi quy cuối sau sửa:** chạy lại lệnh ngoại tuyến 25 mô-đun ở mục **Giọng Việt trên timeline**, gồm `test_engine` và `test_ui`, với Concat 0.2.15: **499 đạt, 0 thất bại, 0 lỗi, 0 bỏ qua** (381,255 s). Môi trường Playwright riêng, `python -X utf8 -m unittest -q test_video_review_browser`: **17 đạt, 0 thất bại, 0 lỗi, 0 bỏ qua** (73,832 s). `python -X utf8 -c` với `compile()` trên 59 tệp Python gốc, `python -X utf8 check_audio_decode.py` (PyAV 18.1.1) và `git diff --check` đạt. Các lượt này chạy trên Windows, không phải kết quả CI Linux. Chưa thử phim dài, thiết bị phát thực, GPU, YouTube, nhà cung cấp cloud thật hoặc đối chiếu thao tác biên tập trực tiếp với CapCut.
+
 ## BaoNghia EditVideo — làn hiệu ứng theo đoạn
 
 - Môi trường chính: Windows 11 Home x64 build 26300, `.venv` Python 3.12.10, Tk 8.6.15, FFmpeg/FFplay 9.1 và PyAV 18.1.1. `compile()` kiểm tra 53 tệp Python; `git diff --check` đạt. `.venv/Scripts/python.exe -X utf8 check_audio_decode.py`: `Audio decoder OK (PyAV 18.1.1)`.

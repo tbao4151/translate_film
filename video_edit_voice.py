@@ -123,6 +123,8 @@ def generate_voices(manifest, captions, existing, duration_ms, config, job):
     job.check()
     old = {v.id: v for v in existing}
     for i, c in enumerate(captions, 1):
+        if engine.is_deferred(c.text):
+            raise ValueError(f'Câu ở {c.start_ms/1000:.3f} s còn [CHƯA DỊCH]. Hãy sửa trước khi tạo giọng.')
         if c.partial:
             raise ValueError(f'Câu {i} bị cắt. Hãy sửa lại phần lời còn giữ trước khi tạo giọng.')
         if c.end_ms > duration_ms:
@@ -175,7 +177,7 @@ def discard_takes(voices):
         voice.path.unlink(missing_ok=True)
 
 
-def voice_pcm(voices, captions, position, duration_ms, *, job=None):
+def voice_pcm(voices, captions, position, duration_ms, *, job=None, stop_ms=None):
     """Yield 24 kHz float mono in timeline order; retain at most one decoded take.
 
     Preview can play the other tracks while a line needs repair. Export refuses
@@ -192,6 +194,8 @@ def voice_pcm(voices, captions, position, duration_ms, *, job=None):
             job.check()
         if not v.audio.factor or v.end_ms <= position:
             continue
+        if stop_ms is not None and v.start_ms >= stop_ms:
+            break
         issue = v.problem(rows.get(v.id), duration_ms)
         try:
             if issue:
@@ -208,6 +212,8 @@ def voice_pcm(voices, captions, position, duration_ms, *, job=None):
             count = min(RATE, start - cursor)
             yield silence[:4*count]
             cursor += count
+        if stop_ms is not None:
+            data = data[:2 * (stop_ms - v.start_ms) * (RATE // 1000)]
         samples = np.frombuffer(data, dtype='<i2', offset=2*(cursor-start)).astype('<f4')
         samples *= v.audio.factor / 32768
         yield samples.tobytes()

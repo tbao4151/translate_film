@@ -260,6 +260,38 @@ class TimelineExportTest(unittest.TestCase):
         self.assertGreater(min(a[0], b[2], c[2], d[0]), 210)
         self.assertGreater(self.pixel('0.4', 80, 80)[0], 210)
 
+    def test_still_export_stages_once_and_keeps_independent_motion_and_timing(self):
+        from PIL import Image
+        from video_edit_project import Project
+        path = self.dest.parent / 'label.png'
+        Image.new('RGBA', (320, 180), (0, 0, 255, 255)).save(path)
+        p = Project(path.with_suffix('.json'))
+        media = p.import_video(path)
+        left = p.add_track(media, 0)
+        right = p.add_track(media, 200)
+        for key, x in ((left, 25), (right, 75)):
+            p.trim(key, 0, 1000)
+            p.set_transform(key, x, 50, 40, 50)
+        p.set_keyframe(right, 0, 75, 50, 100)
+        p.set_keyframe(right, 800, 75, 50, 0)
+        staged = []
+
+        class RecordInputs(Job):
+            def run(self, cmd, **kwargs):
+                if cmd[0] == 'ffmpeg':
+                    staged.extend(Path(cmd[-1]).parent.glob('*.png'))
+                return super().run(cmd, **kwargs)
+
+        self.export(p.media, p.clips, job=RecordInputs())
+        self.assertEqual(len(staged), 1, 'One sanitized intermediate per unique source')
+        self.assertAlmostEqual(self.video_duration(), 1.2, places=2)
+        for t in ('0.1', '0.6', '0.9'):
+            self.assertAlmostEqual(self.pixel(t, 320, 360)[2], 127, delta=12)
+        self.assertLess(self.pixel('0.1', 960, 360)[2], 10)
+        self.assertGreater(self.pixel('0.2', 960, 360)[2], 230)
+        self.assertAlmostEqual(self.pixel('0.6', 960, 360)[2], 127, delta=12)
+        self.assertLess(self.pixel('1.1', 960, 360)[2], 10)
+
     def test_transparent_png_layer_position_size_opacity_and_gap(self):
         from PIL import Image
         from video_edit_project import Project
@@ -388,6 +420,85 @@ class TimelineExportTest(unittest.TestCase):
                                                str(self.dest)], timeout=15)
         self.assertEqual(frame_count.strip(), b'18')
 
+    def test_many_cuts_bounded_inputs_keep_absolute_overlay_transition_audio_and_captions(self):
+        from video_edit_project import Project
+        from test_video_edit_voice import render_voices
+        from PIL import Image
+        src = self.dest.parent / ('scene-' + 'a'*88 + '.mp4')
+        shutil.copyfile(self.landscape, src)
+        path = self.dest.with_suffix('.json')
+        p = Project(path)
+        media = p.add_video(Media(src, 2000, True))
+        for i in range(60):
+            key = p.append(media)
+            p.trim(key, 0, 100)
+            p.set_audio(key, 50, False, 100, False)
+        png = path.with_suffix('.png')
+        Image.new('RGB', (80, 45), 'blue').save(png)
+        layer = p.add_track(p.import_video(png), 500)
+        p.set_transform(layer, 20, 20, 20, 100)
+        p.add_caption(2900, 3700, 'Xin chào!')
+        p.set_voices(render_voices(path, p, p.captions))
+        p.add_effect(4000, 4500, 'mono')
+        middle = p.clips[23].id
+        p.trim(middle, 0, 400)
+        incoming = p.clips[24].id
+        p.trim(incoming, 1200, 1600)
+        p.set_transition(incoming, 'fade', 200)
+        counts = []
+
+        class LimitedJob(Job):
+            def run(self, cmd, **kwargs):
+                if cmd[0] == 'ffmpeg':
+                    counts.append(cmd.count('-i'))
+                    if counts[-1] > 40 or len(subprocess.list2cmdline(cmd).encode('utf-16-le')) >= 65534:
+                        raise AssertionError('Unbounded scene command')
+                return super().run(cmd, **kwargs)
+
+        self.export(p.media, p.clips, captions=p.captions, voices=p.voices, effects=p.effects, job=LimitedJob())
+        self.assertAlmostEqual(self.video_duration(), 6.4, places=2)
+        self.assertGreater(self.pixel('3.5', 256, 144)[2], 220)
+        self.assertLess(self.pixel('5.7', 256, 144)[2], 25)
+        r, g, _ = self.pixel('2.60', 640, 360)
+        self.assertAlmostEqual(r, g, delta=25)
+        self.assertGreater(r, 90)
+        mono = self.pixel('4.2', 640, 360)
+        self.assertLess(max(mono)-min(mono), 10)
+        self.assertGreater(self.peak_audio('2.73'), 650)
+        self.assertGreater(self.peak_audio('3.05'), 1600)
+        self.assertLess(self.peak_audio('5.9'), 40)
+        band = self.ffmpeg('-ss', '3.3', '-i', self.dest, '-an', '-frames:v', '1', '-vf',
+                           'crop=800:180:240:540,format=gray', '-threads:v', '1', '-f', 'rawvideo', 'pipe:1')
+        self.assertGreater(max(band), 220)
+
+    def test_many_cuts_boundary_inside_fade_and_voice_does_not_restart_either(self):
+        from video_edit_project import Project, render_windows
+        from test_video_edit_voice import render_voices
+        path = self.dest.with_suffix('.json')
+        p = Project(path)
+        src = p.add_video(self.media['landscape'])
+        for _ in range(22):
+            p.trim(p.append(src), 0, 100)
+        p.trim(p.append(src), 0, 900)
+        other = p.append(p.add_video(self.media['portrait']))
+        p.set_transition(other, 'fade', 600)
+        # Place the 25th input at the midpoint of the transition (2.5–3.1 s).
+        layer = p.add_track(src, 2800)
+        p.trim(layer, 0, 300)
+        p.set_transform(layer, 10, 10, 10, 100)
+        p.add_caption(2600, 3300, 'Xin chào!')
+        p.set_voices(render_voices(path, p, p.captions))
+        windows = tuple(render_windows(p.media, p.clips))
+        self.assertEqual(windows[0][1], 2800)
+        self.export(p.media, p.clips, captions=p.captions, voices=p.voices)
+        self.assertAlmostEqual(self.video_duration(), 4.5, places=2)
+        for t, blue in [('2.7', 85), ('2.8', 127), ('2.9', 170)]:
+            rgb = self.pixel(t, 640, 360)
+            self.assertAlmostEqual(rgb[2], blue, delta=12)
+            self.assertAlmostEqual(rgb[0], 255-blue, delta=12)
+            self.assertGreater(self.peak_audio(t), 1500)
+        self.assertLess(self.peak_audio('3.12'), 45)
+
     def test_many_timed_effects_fit_windows_command_line_limit(self):
         source = self.dest.parent / 'long-source.mp4'
         self.ffmpeg('-f', 'lavfi', '-i', 'color=c=0x404040:s=36x64:r=30:d=15',
@@ -412,6 +523,65 @@ class TimelineExportTest(unittest.TestCase):
         self.assertGreater(cool[2] - cool[0], 8)
         for pixel in (original, after):
             self.assertLess(max(pixel) - min(pixel), 4)
+
+    def test_cut_low_fps_uses_visible_frame_with_and_without_mixer(self):
+        from video_edit_project import Project
+        from video_edit_preview import ScenePreview
+        from PIL import Image
+        from io import BytesIO
+        source = self.dest.with_suffix('.mkv')
+        self.ffmpeg('-f', 'lavfi', '-i', 'color=red:s=160x90:r=1:d=3', '-vf',
+                    "drawbox=c=lime:t=fill:enable='gte(t,1)'", '-c:v', 'ffv1', source)
+        p = Project(source.with_suffix('.json'))
+        key = p.append(p.add_video(Media(source, 3000, False)))
+        p.trim(key, 250, 750)
+        viewer = ScenePreview()
+        self.addCleanup(viewer.close)
+        for t in (250, 749):
+            ppm = viewer.read([(p.clips[0], next(iter(p.media.values())), t)], 320, 180, None, True)
+            self.assertGreater(Image.open(BytesIO(ppm)).getpixel((160, 90))[0], 220)
+        for kind in ('cuts', 'gain', 'ramp'):
+            if kind == 'gain':
+                p.set_audio(key, 80, False, 100, False)
+            elif kind == 'ramp':
+                p.set_speed(key, 50, 150)
+            self.dest = source.with_name(kind+'.mp4')
+            self.export(p.media, p.clips, mixer=p.mixer)
+            self.assertGreater(min(rgb[0] for rgb in self.frame_pixels(range(15))), 220, kind)
+
+    def test_cut_30fps_does_not_postpone_frames_at_fractional_microseconds(self):
+        source = self.dest.with_name('alternating.mp4')
+        self.ffmpeg('-f', 'lavfi', '-i', 'color=red:s=160x90:r=30:d=1', '-vf',
+                    "drawbox=c=lime:t=fill:enable='eq(mod(n,2),0)'", '-c:v', 'libx264', source)
+        self.export({'src': Media(source, 1000, False)}, (Clip('clip', 'src', 0, 1000),))
+        colors = self.frame_pixels(range(30))
+        self.assertEqual([i for i, rgb in enumerate(colors) if rgb[1] > 200], list(range(0, 30, 2)))
+
+    def test_cut_audio_never_reads_past_out_point_when_frames_round_up(self):
+        source = self.dest.with_suffix('.mkv')
+        self.ffmpeg('-f', 'lavfi', '-i', 'color=red:s=160x90:r=30:d=2', '-f', 'lavfi', '-i',
+                    'sine=frequency=880:sample_rate=48000:duration=2', '-af',
+                    'atrim=end_sample=43200,adelay=50400S', '-c:v', 'libx264', '-c:a', 'pcm_s16le', source)
+        self.export({'src': Media(source, 2000, True)}, (Clip('clip', 'src', 0, 1050),))
+        self.assertAlmostEqual(self.video_duration(), 32/30, places=4)
+        self.assertLess(self.peak_audio('1.000'), 10)
+
+    def test_cut_audio_excludes_preroll_before_in_point(self):
+        source = self.dest.with_suffix('.mkv')
+        self.ffmpeg('-f', 'lavfi', '-i', 'color=red:s=160x90:r=30:d=2', '-f', 'lavfi', '-i',
+                    'sine=frequency=880:sample_rate=48000:duration=2', '-af',
+                    'atrim=end_sample=50400,apad=whole_len=96000', '-c:v', 'libx264', '-c:a', 'pcm_s16le', source)
+        from video_edit_project import AudioLevel
+        for i, level in enumerate((AudioLevel(), AudioLevel(80))):
+            self.dest = source.with_name(f'preroll-{i}.mp4')
+            self.export({'src': Media(source, 2000, True)}, (Clip('clip', 'src', 1050, 1800, audio=level),))
+            self.assertLess(self.peak_audio('0'), 10)
+
+    def test_cut_blocks_deferred_subtitles_before_writing_mp4(self):
+        from video_edit_captions import Caption
+        with self.assertRaisesRegex(ValueError, 'CHƯA DỊCH'):
+            self.export(captions=(Caption('unfinished', 100, 600, '[CHƯA DỊCH] 你好'),))
+        self.assertFalse(self.dest.exists())
 
     def test_short_clip_plays_one_frame_without_disrupting_adjacent_clips(self):
         clips = (Clip('1', 'landscape', 100, 500), Clip('2', 'portrait', 316, 318),

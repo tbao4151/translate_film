@@ -359,6 +359,114 @@ class VideoEditUI(unittest.TestCase):
         e.drop_key_button.invoke()
         self.assert_preview(e, 500, 0)
 
+    def test_still_preview_reuses_pixels_but_refreshes_file_effect_size_and_opacity(self):
+        from dataclasses import replace
+        from PIL import Image
+        from video_edit_preview import ScenePreview
+        from video_edit_project import Clip, Media
+        source = self.root / 'nhãn.png'
+        Image.new('RGB', (160, 90), 'red').save(source)
+        media = Media(source, 5000, False, True)
+        clip = Clip('layer', 'image', 0, 5000, track_index=1)
+        decoder = ScenePreview()
+        self.addCleanup(decoder.close)
+        reads = []
+        original = Image.open
+
+        def record_read(path, *args, **kwargs):
+            if path == source:
+                reads.append(path)
+            return original(path, *args, **kwargs)
+
+        def frame(item, size=320):
+            layers = [(item, media, 500), (replace(item, id='second', track_index=2, x=0), media, 750)]
+            return original(BytesIO(decoder.read(layers, size, 360, None, True)))
+
+        with patch.object(Image, 'open', record_read):
+            self.assertEqual(frame(clip).getpixel((240, 90)), (255, 0, 0))
+            self.assertEqual(frame(replace(clip, opacity=50)).getpixel((240, 90)), (128, 0, 0))
+            self.assertEqual(len(reads), 1, 'Four paints of one unmodified PNG should only open it once')
+            self.assertEqual(frame(replace(clip, scale=30)).getpixel((245, 90)), (0, 0, 0))
+            self.assertEqual(frame(clip, 640).getpixel((530, 100)), (255, 0, 0))
+            mono = frame(replace(clip, effect='mono')).getpixel((240, 90))
+            self.assertLess(max(mono)-min(mono), 5)
+            Image.new('RGB', (320, 180), 'blue').save(source)
+            self.assertEqual(frame(clip).getpixel((240, 90)), (0, 0, 255))
+            source.unlink()
+            with self.assertRaises(FileNotFoundError):
+                frame(clip)
+
+    def test_preview_alpha_movie_keeps_lower_layer_through_mono_and_opacity(self):
+        from PIL import Image
+        from video_edit_project import Clip, Media
+        from video_edit_preview import ScenePreview
+        path = self.root / 'alpha.mov'
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                        'color=blue@0.5:s=160x90:d=1,format=argb', '-c:v', 'qtrle', str(path)], check=True)
+        viewer = ScenePreview()
+        self.addCleanup(viewer.close)
+        for effect, opacity in [('none', 100), ('mono', 50)]:
+            layers = [(Clip('a', 'red', 0, 1000), Media(self.red, 2000), 100),
+                      (Clip('b', 'blue', 0, 1000, track_index=1, opacity=opacity, effect=effect), Media(path, 1000), 100)]
+            rgb = Image.open(BytesIO(viewer.read(layers, 320, 180, None, True))).getpixel((160, 90))
+            if effect == 'none':
+                self.assertAlmostEqual(rgb[0], 127, delta=6)
+                self.assertAlmostEqual(rgb[2], 127, delta=6)
+            else:
+                self.assertAlmostEqual(rgb[0]-rgb[2], 190, delta=8)
+
+    def test_preview_releases_sources_on_return_to_simple_and_empty(self):
+        from video_edit_preview import ScenePreview
+        from video_edit_project import Clip, Media
+        viewer = ScenePreview()
+        self.addCleanup(viewer.close)
+        layers = [(Clip('a', 'red', 0, 1000), Media(self.red, 2000), 100),
+                  (Clip('b', 'blue', 0, 1000, track_index=1), Media(self.blue, 2000), 100)]
+        viewer.read(layers, 320, 180, None, True)
+        old = [decoder.file for decoder in viewer.decoders.values()]
+        viewer.read(layers[:1], 320, 180, None, False)
+        self.assertTrue(all(f.closed for f in old))
+        self.assertEqual(len(viewer.decoders), 1)
+        viewer.close()
+        files = []
+        read = ScenePreview.read
+
+        def observe(scene, *args, **kwargs):
+            result = read(scene, *args, **kwargs)
+            files.extend(d.file for d in scene.decoders.values() if d.file)
+            return result
+
+        with patch.object(ScenePreview, 'read', observe):
+            e = self.open_editor()
+            self.wait_for(lambda: files and e.preview_image and not e._preview_busy)
+            e.remove_button.invoke()
+            self.wait_for(lambda: all(f.closed for f in files), timeout=2)
+        self.assertIsNone(e.preview_image)
+
+    def test_pending_trim_does_not_erase_layer_or_keyframe_input(self):
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        e.seek(500)
+        e.out_time.set('1.700')
+        e.inspector_tabs.select(3)
+        for var, value in zip(e.transform_vars, (25, 30, 75, 80)):
+            var.set(value)
+        with patch('tkinter.messagebox.askyesnocancel', return_value=None):
+            e.transform_button.invoke()
+        self.assertEqual(e.project.clips[0].out_ms, 2000)
+        self.assertEqual(e.transform_vars[0].get(), '25')
+        with patch('tkinter.messagebox.askyesnocancel', return_value=True):
+            e.transform_button.invoke()
+        clip = e.project.clips[0]
+        self.assertEqual((clip.out_ms, clip.x, clip.y, clip.scale, clip.opacity), (1700, 25, 30, 75, 80))
+        e.in_time.set('0.200')
+        e.transform_vars[0].set(65)
+        e.transform_vars[3].set(45)
+        with patch('tkinter.messagebox.askyesnocancel', return_value=True):
+            e.key_button.invoke()
+        key, = e.project.clips[0].keyframes
+        self.assertEqual((key.time, key.x, key.y, key.opacity), (700, 65, 30, 45))
+
     def test_overlay_at_cursor_preview_drag_delete_and_undo(self):
         e = self.open_editor()
         self.wait_for(lambda: e.project.clips)

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from itertools import groupby
 import json
 import math
 import os
@@ -120,6 +121,36 @@ def placements(clips):
             cursor -= clip.overlap_ms
             yield cursor, clip
             cursor += clip.duration_ms
+
+
+def render_windows(media, clips, position=0):
+    """Bound open inputs, not just simultaneous layers. Interior boundaries
+    at 100 ms are exact on both the 30 fps and 48 kHz clocks.
+    """
+    timeline = tuple(placements(clips))
+    end = max((t + c.duration_ms for t, c in timeline), default=0)
+    if type(position) is not int or not 0 <= position < end:
+        raise ValueError('Mốc phát ngoài timeline.')
+    # Budget for input options, quotes and UTF-16 paths independently of the
+    # filter graph. Count sources crossing a boundary again in the next job.
+    costs = {k: 256 + len(str(m.path).encode('utf-16-le')) // 2 for k, m in media.items()}
+    pending = sorted(((t, c) for t, c in timeline if t+c.duration_ms > position), key=lambda item: item[0])
+    left, active = position, []
+    budget = 0
+    for bucket, group in groupby(pending, key=lambda row: row[0] // 100):
+        rows = list(group)
+        cost = sum(costs[c.media_id] for _, c in rows)
+        boundary = bucket * 100
+        if left < boundary < end - 16 and (len(active) + len(rows) > 24 or budget + cost > 26000):
+            yield left, boundary, tuple(sorted(active, key=lambda row: row[1].track_index))
+            left = boundary
+            active = [(t, c) for t, c in active if t + c.duration_ms > left]
+            budget = sum(costs[c.media_id] for _, c in active)
+        active.extend(rows)
+        budget += cost
+        if len(active) > 40 or budget > 30000:
+            raise ValueError('Quá nhiều đoạn rất ngắn hoặc đường dẫn quá dài. Hãy ghép bớt đoạn hoặc rút ngắn tên tệp.')
+    yield left, end, tuple(sorted(active, key=lambda row: row[1].track_index))
 
 
 def ordered_clips(clips):
@@ -337,6 +368,12 @@ class Project:
         if not clip.in_ms <= source_ms <= clip.out_ms:
             raise ValueError('Đặt vạch trong clip để thêm keyframe.')
         keys = [k for k in clip.keyframes if k.time != source_ms] + [key]
+        if len(keys) > 64:
+            # On a split/trim only the nearest hidden key on either side can
+            # affect the visible curve. Keep those anchors, not the entire tail.
+            left = [k for k in keys if k.time < clip.in_ms]
+            right = [k for k in keys if k.time > clip.out_ms]
+            keys = left[-1:] + [k for k in keys if clip.in_ms <= k.time <= clip.out_ms] + right[:1]
         updated = replace(clip, keyframes=tuple(sorted(keys, key=lambda k: k.time)))
         self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
 

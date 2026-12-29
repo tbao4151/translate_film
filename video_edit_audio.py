@@ -10,7 +10,7 @@ import threading
 
 from engine import NO_WINDOW
 from video_edit_voice import voice_pcm
-from video_edit_project import Clip, VIDEO_FORMATS, ordered_clips, placements
+from video_edit_project import Clip, VIDEO_FORMATS, ordered_clips, render_windows
 
 
 @dataclass(frozen=True)
@@ -102,16 +102,33 @@ def mix_graph(sounds, samples, voice_index=None):
 
 
 def mix_command(media, clips, mixer, position):
-    return preview_mix(media, clips, mixer, position)[0]
+    command, chunks = preview_mix(media, clips, mixer, position)
+    if chunks is not None:
+        raise ValueError('Cần phát theo từng phần bằng preview_mix.')
+    return command
 
 
 def preview_mix(media, clips, mixer, position, voices=(), captions=()):
     clips = ordered_clips(clips)
     fades = outgoing_fades(clips)
-    timeline = tuple(placements(clips))
-    end = max((start + c.duration_ms for start, c in timeline), default=0)
-    if type(position) is not int or not 0 <= position < end:
-        raise ValueError('Mốc phát ngoài timeline.')
+    windows = tuple(render_windows(media, clips, position))
+    length = windows[-1][1]
+
+    def commands():
+        for start, end, timeline in windows:
+            yield _mix_window(media, timeline, mixer, start, end, fades, voices, captions, length)
+
+    if len(windows) == 1:
+        return next(commands())
+    # One player for the entire stream. Feed it successive sample-counted
+    # windows, without opening the sources of the next window until needed.
+    cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-protocol_whitelist', 'pipe',
+           '-f', 's16le', '-ar', '48000', '-ac', '2', '-probesize', '32', '-analyzeduration', '1',
+           '-i', 'pipe:0', '-c:a', 'copy', '-f', 's16le', 'pipe:1']
+    return cmd, _window_pcm(commands())
+
+
+def _mix_window(media, timeline, mixer, position, end, fades, voices, captions, length):
     cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex_threads', '2']
     sounds = []
     for start, clip in timeline:
@@ -132,22 +149,62 @@ def preview_mix(media, clips, mixer, position, voices=(), captions=()):
     chunks = None
     if voices:
         add_voice_input(cmd, 'pipe:0')
-        chunks = voice_pcm(voices, captions, position, end)
+        chunks = voice_pcm(voices, captions, position, length, stop_ms=end)
     graph = ';'.join(mix_graph(sounds, (end - position) * 48, len(sounds) if voices else None))
     cmd.extend(['-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'])
     return cmd, chunks
 
 
-def _feed_voice(pipe, chunks):
+def _short_command(command, folder):
+    if len(subprocess.list2cmdline(command).encode('utf-16-le')) < 65534:
+        return command
+    index = command.index('-filter_complex')
+    graph = Path(folder) / 'mix.ffgraph'
+    graph.write_text(command[index+1], encoding='ascii')
+    command[index:index+2] = ['-/filter_complex', str(graph)]
+    if len(subprocess.list2cmdline(command).encode('utf-16-le')) >= 65534:
+        raise ValueError('Đường dẫn quá dài để phát. Hãy rút ngắn tên thư mục nguồn.')
+    return command
+
+
+def _window_pcm(commands):
+    with tempfile.TemporaryDirectory(prefix='vietsub-audio-') as folder:
+        for cmd, chunks in commands:
+            source = subprocess.PIPE if chunks is not None else subprocess.DEVNULL
+            with subprocess.Popen(_short_command(cmd, folder), stdin=source, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, creationflags=NO_WINDOW) as decoder:
+                feeder = None
+                try:
+                    if chunks is not None:
+                        feeder = threading.Thread(target=_feed_voice, args=(decoder.stdin, chunks), daemon=True)
+                        feeder.start()
+                    while data := decoder.stdout.read(16384):
+                        yield data
+                    if decoder.wait():
+                        raise ValueError('Không giải mã được một đoạn trong bản trộn.')
+                finally:
+                    if decoder.poll() is None:
+                        decoder.kill()
+                    if feeder:
+                        feeder.join()
+
+
+def _feed_voice(pipe, chunks, failure=None):
     try:
         with pipe:
             for chunk in chunks:
                 pipe.write(chunk)
-    except OSError as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         # When a seek kills the reader, Windows can report EINVAL on flush
         # rather than EPIPE (same behavior as subprocess.communicate).
-        if exc.errno not in (errno.EPIPE, errno.EINVAL):
+        if isinstance(exc, OSError) and exc.errno in (errno.EPIPE, errno.EINVAL):
+            return
+        if failure is None:
             raise
+        failure.set()
+    finally:
+        if hasattr(chunks, 'close'):
+            chunks.close()
 
 
 def _local_source(source):
@@ -176,6 +233,7 @@ class PreviewAudio:
     def __init__(self):
         self.decoder = self.player = None
         self._graph_dir = None
+        self._feed_failed = threading.Event()
 
     def play(self, source, start_ms, duration_ms):
         self._start(audio_command(source, start_ms, duration_ms))
@@ -192,15 +250,13 @@ class PreviewAudio:
         try:
             if '-filter_complex' in command and len(subprocess.list2cmdline(command).encode('utf-16-le')) >= 65534:
                 # Keep stdin free for speech; only the filter graph goes on disk.
-                index = command.index('-filter_complex')
                 self._graph_dir = tempfile.TemporaryDirectory(prefix='vietsub-mix-', ignore_cleanup_errors=True)
-                graph = Path(self._graph_dir.name) / 'mix.ffgraph'
-                graph.write_text(command[index+1], encoding='ascii')
-                command[index:index+2] = ['-/filter_complex', str(graph)]
+                _short_command(command, self._graph_dir.name)
             source = subprocess.PIPE if chunks is not None else subprocess.DEVNULL
             self.decoder = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE, **options)
             if chunks is not None:
-                threading.Thread(target=_feed_voice, args=(self.decoder.stdin, chunks), daemon=True).start()
+                threading.Thread(target=_feed_voice, args=(self.decoder.stdin, chunks, self._feed_failed),
+                                 daemon=True).start()
             self.player = subprocess.Popen(
                 [ffplay, '-hide_banner', '-loglevel', 'error', '-nodisp', '-autoexit',
                  '-protocol_whitelist', 'pipe', '-f', 's16le', '-ar', '48000',
@@ -214,6 +270,9 @@ class PreviewAudio:
                 self.decoder.stdout.close()
 
     def poll_error(self):
+        if self._feed_failed.is_set():
+            self.stop()
+            return 'Không đọc được bản trộn. Kiểm tra các tệp nguồn và FFmpeg.'
         if self.player is not None and self.player.poll() not in (None, 0):
             self.stop()
             return 'Không mở được thiết bị phát hoặc giải mã luồng tiếng. Kiểm tra thiết bị và FFplay.'
@@ -223,6 +282,7 @@ class PreviewAudio:
         return None
 
     def stop(self):
+        self._feed_failed = threading.Event()  # Ignore late failures from a previous seek.
         player, decoder = self.player, self.decoder
         self.player = self.decoder = None
         for process in (player, decoder):

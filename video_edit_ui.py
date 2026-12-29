@@ -63,6 +63,9 @@ def _decode(requests, results):
     decoder = ScenePreview()
     try:
         while (request := requests.get()) is not None:
+            if request == ():
+                decoder.close()
+                continue
             token, layers, _, width, height, composite, caption, timed = request
             try:
                 result = decoder.read(layers, width, height, timed, composite, caption)
@@ -1045,15 +1048,17 @@ class VideoEditor(tk.Toplevel):
         self.notice.set('Đã áp dụng âm lượng cho bản nghe thử và MP4')
 
     def apply_transform(self):
+        values = tuple(v.get() for v in self.transform_vars)
         if self._selected() and self._resolve_pending():
             try:
-                self.project.set_transform(self.selected, *(int(v.get()) for v in self.transform_vars))
+                self.project.set_transform(self.selected, *map(int, values))
             except ValueError as exc:
                 self.notice.set(f'Nhập số nguyên. {exc}')
                 return
             self._refresh()
 
     def set_key(self, remove=False):
+        x, y, _, opacity = (v.get() for v in self.transform_vars)
         if not self._resolve_pending() or not (selected := self._selected()):
             return
         start, clip = selected
@@ -1062,8 +1067,7 @@ class VideoEditor(tk.Toplevel):
             if remove:
                 self.project.remove_keyframe(clip.id, source)
             else:
-                x, y, _, opacity = self.transform_vars
-                self.project.set_keyframe(clip.id, source, int(x.get()), int(y.get()), int(opacity.get()))
+                self.project.set_keyframe(clip.id, source, int(x), int(y), int(opacity))
         except ValueError as exc:
             self.notice.set(str(exc))
             return
@@ -1975,6 +1979,7 @@ class VideoEditor(tk.Toplevel):
             if (block_drag := self._block_drag) and block_drag.start_ms <= last_frame:
                 ms = max(block_drag.start_ms, min(ms, block_drag.end_ms - 1))
         if not self.project.clips:
+            self._requests.put(())  # Release open media on the decoder thread, after any in-flight read.
             self.preview_image = None
             self.preview.configure(image='', text='Chưa có clip trên timeline')
             return

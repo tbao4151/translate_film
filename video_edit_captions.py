@@ -117,13 +117,13 @@ def subtitle_strip(text):
     return strip
 
 
-def write_subtitles(path, captions, total, fps, job):
+def write_subtitles(path, captions, total, fps, job, *, offset=0):
     """Encode only state changes, not one image/input per frame or dialogue."""
     import av
     changes = {0: ''}
     for c in captions:
-        first = (c.start_ms * fps + 999) // 1000
-        stop = min(total, (c.end_ms * fps + 999) // 1000)
+        first = max(0, (c.start_ms * fps + 999) // 1000 - offset)
+        stop = min(total, (c.end_ms * fps + 999) // 1000 - offset)
         if first < stop:
             changes[first] = c.text
             if stop < total:

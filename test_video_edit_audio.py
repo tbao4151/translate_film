@@ -184,6 +184,41 @@ class PreviewAudioTest(unittest.TestCase):
             self.assertIsNone(player.poll_error())
             player.stop()
 
+    def test_many_cuts_preview_streams_all_windows_without_overlong_command(self):
+        from video_edit_project import Clip, Media, DEFAULT_MIXER
+        from video_edit_audio import preview_mix
+        path = self.source.with_name('a'*90 + '.mp4')
+        shutil.copyfile(self.source, path)
+        media = {'src': Media(path, 3000, True)}
+        clips = tuple(Clip(str(i), 'src', start, start+40)
+                      for i in range(300) for start in [1200 if i % 2 else 100])
+        cmd, chunks = preview_mix(media, clips, DEFAULT_MIXER, 15)
+        self.assertLess(len(subprocess.list2cmdline(cmd).encode('utf-16-le')), 65534)
+        data = subprocess.check_output(cmd, input=b''.join(chunks) if chunks else None, timeout=15)
+        self.assertEqual(len(data), (12000-15)*192)
+        for index in (1, 24, 25, 155, 298, 299):
+            start = (index * 40 + 20 - 15) * 192
+            peak = max(map(abs, array('h', data[start:start+1920])))
+            self.assertEqual(peak > 1000, bool(index % 2), index)
+
+    @unittest.skipUnless(shutil.which('ffplay'), 'requires FFplay')
+    def test_many_cuts_report_missing_source_from_worker(self):
+        from video_edit_project import Clip, Media, DEFAULT_MIXER
+        from video_edit_audio import PreviewAudio
+        import time
+        path = self.source.with_name('missing-source.mp4')
+        player = PreviewAudio()
+        self.addCleanup(player.stop)
+        clips = tuple(Clip(str(i), 'src', 1200, 1300) for i in range(30))
+        with patch.dict(os.environ, {'SDL_AUDIODRIVER': 'dummy'}):
+            player.play_mix({'src': Media(path, 3000, True)}, clips, DEFAULT_MIXER, 0)
+            end = time.monotonic()+4
+            while time.monotonic() < end:
+                if player.poll_error():
+                    return
+                time.sleep(.02)
+        self.fail('Playback silently ignored missing audio')
+
     def test_pcm_starts_at_the_requested_cut_and_stops_at_the_end(self):
         from video_edit_audio import audio_command
 

@@ -88,6 +88,14 @@ class TimelineVoice(unittest.TestCase):
         p.undo()
         self.assertFalse(p.voices)
 
+    def test_voice_refuses_untranslated_lines_before_synthesis(self):
+        self.p.update_caption(self.second, 1100, 2300, '[CHƯA DỊCH] 你好')
+        with self.assertRaisesRegex(ValueError, 'CHƯA DỊCH'):
+            render_voices(self.path, self.p, self.p.captions)
+        self.assertFalse(list(self.path.parent.rglob('*.wav')))
+        self.p.set_voices(render_voices(self.path, self.p, self.p.captions[:1]))
+        self.assertEqual([v.id for v in self.p.voices], [self.key])
+
     def test_voice_manifest_rejects_path_escape_or_duplicate_but_missing_wav_is_repairable(self):
         p = self.p
         p.set_voices(render_voices(self.path, p, p.captions))

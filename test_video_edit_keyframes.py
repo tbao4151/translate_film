@@ -25,6 +25,21 @@ class KeyframeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Keyframe(0, bad, 30, 100)
 
+    def test_split_can_add_new_keys_when_all_inherited_keys_are_hidden(self):
+        for i in range(64):
+            self.p.set_keyframe(self.clip, i*20, i, 10, 75)
+        right = self.p.split(self.clip, 1500)
+        try:
+            self.p.set_keyframe(right, 2000, 25, 25, 0)
+        except ValueError as exc:
+            self.fail(f'No visible keyframes but inspector cannot add one: {exc}')
+        self.assertEqual(self.p.clips[0].pose(1260), (63, 10, 75))
+        self.assertEqual(self.p.clips[1].pose(2000), (25, 25, 0))
+        self.p.remove_keyframe(right, 2000)
+        self.assertEqual(self.p.clips[1].pose(1500), (63, 10, 75))
+        self.p.save()
+        self.assertEqual(Project(self.path).clips, self.p.clips)
+
     def test_curves_stay_in_source_time_across_split_save_and_undo(self):
         self.p.set_keyframe(self.clip, 2000, 75, 80, 0)
         self.p.set_keyframe(self.clip, 0, 10, 20, 100)
