@@ -15,9 +15,10 @@ from uuid import uuid4
 import engine
 from video_edit_effects import filters
 from video_edit_keyframes import Keyframe, pose_at
+from video_edit_speed import Speed
 
 
-_VERSION = 7
+_VERSION = 8
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -72,6 +73,34 @@ class Clip:
     audio: AudioLevel = AudioLevel()
     transition: str = 'none'
     overlap_ms: int = 0
+    speed: Speed | None = None
+
+    def elapsed_at(self, source):
+        if not self.speed:
+            return source - self.in_ms
+        # Round the two boundaries independently so splitting never adds time.
+        return round(self.speed.clock(source)) - round(self.speed.clock(self.in_ms))
+
+    def source_at(self, elapsed):
+        if not self.speed:
+            return self.in_ms + elapsed
+        if elapsed == self.duration_ms:
+            return self.out_ms
+        source = round(self.speed.source(self.speed.clock(self.in_ms) + elapsed))
+        if 0 <= elapsed < self.duration_ms:
+            return max(self.in_ms, min(self.out_ms - 1, source))
+        return source
+
+    def key_source(self, elapsed):
+        # A fast clip can map multiple source milliseconds to the same marker.
+        return next((k.time for k in self.keyframes if self.in_ms <= k.time <= self.out_ms
+                     and self.elapsed_at(k.time) == elapsed), self.source_at(elapsed))
+
+    @property
+    def rates(self):
+        if not self.speed:
+            return 100, 100
+        return round(100 * self.speed.rate(self.in_ms)), round(100 * self.speed.rate(self.out_ms))
 
     def pose(self, source_ms):
         return pose_at(self.keyframes, source_ms) if self.keyframes else (self.x, self.y, self.opacity)
@@ -82,7 +111,7 @@ class Clip:
 
     @property
     def duration_ms(self):
-        return self.out_ms - self.in_ms
+        return self.elapsed_at(self.out_ms)
 
 
 MAX_TRACKS = 8
@@ -90,7 +119,7 @@ DEFAULT_MIXER = (AudioLevel(),) * MAX_TRACKS
 
 
 def needs_mix(clips, mixer):
-    return mixer != DEFAULT_MIXER or any(c.track_index or c.overlap_ms or c.audio != AudioLevel() for c in clips)
+    return mixer != DEFAULT_MIXER or any(c.speed or c.track_index or c.overlap_ms or c.audio != AudioLevel() for c in clips)
 
 
 def placements(clips):
@@ -107,6 +136,8 @@ def placements(clips):
 
 def ordered_clips(clips):
     for c in clips:
+        if c.duration_ms <= 0:
+            raise ValueError('Clip sau đổi tốc độ phải dài ít nhất 1 ms.')
         if len(c.keyframes) > 64 or any(a.time >= b.time for a, b in zip(c.keyframes, c.keyframes[1:])):
             raise ValueError('Tối đa 64 keyframe mỗi clip, theo mốc tăng dần.')
         if (any(type(v) is not int or not 0 <= v <= 100 for v in (c.x, c.y, c.opacity)) or
@@ -217,6 +248,12 @@ class Project:
             self._clips = self._clips[:index] + (updated,) + self._clips[index + 1:]
             self._mixer = self._mixer[:lane] + (level,) + self._mixer[lane + 1:]
 
+    def set_speed(self, clip_id, start, end):
+        index, clip = self._require_clip(clip_id)
+        speed = Speed(start, end, clip.in_ms, clip.out_ms)
+        updated = replace(clip, speed=None if start == end == 100 else speed)
+        self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
+
     def set_transition(self, clip_id, kind, duration_ms):
         index, clip = self._require_clip(clip_id)
         updated = replace(clip, transition=kind, overlap_ms=duration_ms)
@@ -308,7 +345,7 @@ class Project:
             raise ValueError('Hãy chọn mốc tách theo mili giây nằm bên trong clip.')
         parts = (replace(clip, out_ms=source_ms),
                  replace(clip, id=self._new_id(), in_ms=source_ms, transition='none', overlap_ms=0,
-                         start_ms=clip.start_ms + source_ms - clip.in_ms if clip.track_index else 0))
+                         start_ms=clip.start_ms + clip.elapsed_at(source_ms) if clip.track_index else 0))
         self._set_clips(self._clips[:index] + parts + self._clips[index + 1:])
         return parts[1].id
 
@@ -317,7 +354,7 @@ class Project:
         self._validate_range(in_ms, out_ms, self._media[clip.media_id].duration_ms)
         if (in_ms, out_ms) != (clip.in_ms, clip.out_ms):
             updated = replace(clip, in_ms=in_ms, out_ms=out_ms,
-                              start_ms=clip.start_ms + in_ms - clip.in_ms if clip.track_index else 0)
+                              start_ms=clip.start_ms + clip.elapsed_at(in_ms) if clip.track_index else 0)
             self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
 
     def set_effect(self, clip_id: str, effect: str, strength: int = 100) -> None:
@@ -365,7 +402,8 @@ class Project:
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': (_VERSION if any(c.overlap_ms for c in self._clips) else
+            'version': (_VERSION if any(c.speed for c in self._clips) else
+                        7 if any(c.overlap_ms for c in self._clips) else
                         6 if needs_mix(self._clips, self._mixer) else
                         5 if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4),
             'mixer': [asdict(level) for level in self._mixer],
@@ -450,6 +488,11 @@ class Project:
                     clip = replace(clip, audio=audio)
                     if data['version'] >= 7:
                         clip = replace(clip, transition=row['transition'], overlap_ms=row['overlap_ms'])
+                    if data['version'] >= 8 and row['speed'] is not None:
+                        speed = Speed(**row['speed'])
+                        if speed.last > self._require_media(clip.media_id).duration_ms:
+                            raise ValueError('Mốc tốc độ ngoài nguồn.')
+                        clip = replace(clip, speed=speed)
                     if any(k.time > self._require_media(clip.media_id).duration_ms for k in clip.keyframes):
                         raise ValueError('Keyframe ngoài nguồn.')
                 elif row.get('track_index') or row.get('start_ms'):

@@ -27,6 +27,12 @@ Chỉ đánh dấu khớp sau khi thử cùng một thao tác trong CapCut Deskt
 
 Ưu tiên ghép các công cụ Vietsub đã có vào bàn dựng: dùng vùng theo thời gian và bước render làm sạch cho che mờ/thay logo; giữ khác biệt giữa vùng làm sạch bám nguồn và ảnh phủ đặt theo mốc bản dựng. Ánh xạ phụ đề theo từng lần clip xuất hiện, kể cả khi lặp nguồn; dùng ID câu ổn định để thay clip giọng thay vì chèn trùng. Các tích hợp này chưa có trong BaoNghia.
 
+### Ca thử tốc độ và chuyển cảnh — 29/12/2026
+
+Dùng video tổng hợp 2 s (đỏ rồi xanh lá, 440 Hz từ giây thứ hai). Trong BaoNghia, `200% → 200%` còn 1 s: đỏ và im ở 0,30 s, xanh và có tiếng ở 0,65 s. Với `50% → 150%` còn 2 s: mốc nguồn 0,75 s nằm ở 1,00 s trên timeline; màu và tiếng đổi giữa các điểm đo 1,05 và 1,45 s. Với clip đến chạy 50%, hòa tan 600 ms vẫn ở giữa sau 300 ms. Dùng lại các mốc này khi thử cùng nguồn ở CapCut, ghi cả khác biệt lúc tua, tách và xuất.
+
+Lần mở CapCut Desktop này gặp cửa sổ mời mua Pro; Windows UI Automation chỉ trả về cửa sổ modal, không có nút biên tập khả dụng. Không mua, đăng nhập, nhập tệp hoặc thay đổi thiết lập. **Chưa xác nhận khớp CapCut** ở bất kỳ ca nào trên đây.
+
 ## Hướng tích hợp Concat + CapCap
 
 | Nhóm | Giữ hoặc đưa vào | Trạng thái |

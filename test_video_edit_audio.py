@@ -75,6 +75,24 @@ class PreviewAudioTest(unittest.TestCase):
         self.assertLess(peaks[0], 15)
         self.assertGreater(peaks[2], max(peaks[1], peaks[3]) * 1.4)
 
+    @unittest.skipUnless(shutil.which('ffplay'), 'requires FFplay')
+    def test_many_ramps_play_without_exceeding_windows_command_limit(self):
+        from video_edit_project import Media, Project
+        from video_edit_audio import PreviewAudio
+        p = Project(self.source.with_suffix('.json'))
+        media = p.add_video(Media(self.source, 3000, True))
+        for _ in range(18):
+            p.set_speed(p.append(media), 50, 150)
+        with patch.dict(os.environ, {'SDL_AUDIODRIVER': 'dummy'}):
+            player = PreviewAudio()
+            self.addCleanup(player.stop)
+            try:
+                player.play_mix(p.media, p.clips, p.mixer, 0)
+            except OSError as exc:
+                self.fail(f'Cannot start the mixed preview: {exc}')
+            self.assertLess(len(subprocess.list2cmdline(player.decoder.args)), 32767)
+            self.assertIsNone(player.poll_error())
+
     def test_pcm_starts_at_the_requested_cut_and_stops_at_the_end(self):
         from video_edit_audio import audio_command
 

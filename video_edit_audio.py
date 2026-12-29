@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import tempfile
 
 from engine import NO_WINDOW
 from video_edit_project import Clip, VIDEO_FORMATS, ordered_clips, placements
@@ -23,6 +24,40 @@ def outgoing_fades(clips):
     return {a.id: b.overlap_ms for a, b in zip(clips, clips[1:]) if b.overlap_ms}
 
 
+def _tempo(rate):
+    # Avoid dropping samples at rates > 2, and atempo's lower bound of 0.5.
+    if 0.5 <= rate <= 2:
+        return [f'atempo={rate:.10f}']
+    return [f'atempo={rate**0.5:.10f}'] * 2
+
+
+def _retime(graph, stream, clip, skip, name):
+    """Use consecutive windows of the same source clock as the video.
+
+    Lock each window to its target sample count so atempo rounding never
+    accumulates across a ramp. The extra input covers its analysis window.
+    """
+    origin = clip.source_at(skip)
+    length = clip.duration_ms - skip
+    speed = clip.speed
+    count = 1 if speed.start == speed.end else max(1, min(48, length // 250, (clip.out_ms-origin) // 120))
+    cuts = [skip + round(i * length / count) for i in range(count + 1)]
+    inputs = [f'[{name}in{i}]' for i in range(count)]
+    graph.append(f'[{stream}]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,'
+                 f'atrim=end_sample={(clip.out_ms-origin)*48},asplit={count}' + ''.join(inputs))
+    outputs = []
+    for i, (left, right) in enumerate(zip(cuts, cuts[1:])):
+        a, b = clip.source_at(left), clip.source_at(right)
+        rate = min(4, max(.25, (b-a) / (right-left)))
+        samples = (right-left)*48
+        chain = [f'atrim=start_sample={(a-origin)*48}:end_sample={(b-origin+50)*48}', 'asetpts=N/SR/TB',
+                 *_tempo(rate), f'apad=whole_len={samples}', f'atrim=end_sample={samples}', 'asetpts=N/SR/TB']
+        outputs.append(f'[{name}part{i}]')
+        graph.append(inputs[i] + ','.join(chain) + outputs[-1])
+    graph.append(''.join(outputs) + f'concat=n={count}:v=0:a=1[{name}]')
+    return name
+
+
 def mix_graph(sounds, samples):
     """Apply the fades on clip time even when preview starts inside a join."""
     graph = [f'anullsrc=r=48000:cl=stereo,atrim=end_sample={samples}[bed]']
@@ -32,14 +67,20 @@ def mix_graph(sounds, samples):
             continue
         c = sound.clip
         label = f'[sound{len(labels)}]'
-        chain = ['aresample=48000:async=1:first_pts=0', 'aformat=sample_fmts=fltp:channel_layouts=stereo',
-                 f'atrim=end_sample={(c.duration_ms - sound.skip) * 48}', f'asetpts=(N+{sound.skip*48})/SR/TB']
+        stream = sound.stream
+        if c.speed:
+            stream = _retime(graph, stream, c, sound.skip, f'rate{len(labels)}')
+            chain = []
+        else:
+            chain = ['aresample=48000:async=1:first_pts=0', 'aformat=sample_fmts=fltp:channel_layouts=stereo',
+                     f'atrim=end_sample={(c.duration_ms - sound.skip) * 48}']
+        chain.append(f'asetpts=(N+{sound.skip*48})/SR/TB')
         if c.overlap_ms:
             chain.append(f'afade=t=in:ns={c.overlap_ms * 48}')
         if sound.fade_out:
             chain.append(f'afade=t=out:ss={(c.duration_ms - sound.fade_out)*48}:ns={sound.fade_out*48}')
         chain.extend(['asetpts=N/SR/TB', f'volume={sound.gain}', f'adelay={sound.delay}:all=1'])
-        graph.append(f'[{sound.stream}]' + ','.join(chain) + label)
+        graph.append(f'[{stream}]' + ','.join(chain) + label)
         labels.append(label)
     # Keep solo levels constant as other clips start/end. Limit peaks without adding latency.
     graph.append(''.join(labels) + f'amix=inputs={len(labels)}:duration=first:normalize=0,'
@@ -69,7 +110,7 @@ def mix_command(media, clips, mixer, position):
                 if not source.streams.audio:
                     continue
         cmd.extend(['-protocol_whitelist', 'file', '-format_whitelist', VIDEO_FORMATS,
-                    '-ss', f'{(clip.in_ms + skip) / 1000:.3f}', '-i', str(path)])
+                    '-ss', f'{clip.source_at(skip) / 1000:.3f}', '-i', str(path)])
         sounds.append(Sound(f'{len(sounds)}:a:0', clip, max(0, start - position), gain, skip, fades.get(clip.id, 0)))
     graph = ';'.join(mix_graph(sounds, (end - position) * 48))
     return [*cmd, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1']
@@ -113,7 +154,16 @@ class PreviewAudio:
         if not ffplay:
             raise OSError('Không tìm thấy FFplay. Chỉ xem được hình.')
         options = {'stderr': subprocess.DEVNULL, 'creationflags': NO_WINDOW}
-        self.decoder = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **options)
+        if '-filter_complex' in command and len(subprocess.list2cmdline(command).encode('utf-16-le')) >= 65534:
+            # Feed only the graph through an inherited handle, never a rendered soundtrack.
+            index = command.index('-filter_complex')
+            with tempfile.TemporaryFile() as graph:
+                graph.write(command[index+1].encode('ascii'))
+                graph.seek(0)
+                command[index:index+2] = ['-/filter_complex', 'pipe:0']
+                self.decoder = subprocess.Popen(command, stdin=graph, stdout=subprocess.PIPE, **options)
+        else:
+            self.decoder = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **options)
         try:
             self.player = subprocess.Popen(
                 [ffplay, '-hide_banner', '-loglevel', 'error', '-nodisp', '-autoexit',

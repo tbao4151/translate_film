@@ -147,14 +147,23 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
                  f'setpts=PTS-STARTPTS+{origin}',
                  f"scale=w='max(2,trunc(min({w},{h}*dar)/2)*2)':h='max(2,trunc(min({h},{w}/dar)/2)*2)'",
                  'setsar=1', 'format=rgba']
+        if clip.speed and not media[clip.media_id].image:
+            # Transform timestamps before sampling at output fps, never read past the cut.
+            chain[:0] = [f'trim=end={(clip.out_ms-clip.in_ms)/1000:.3f}', 'settb=AVTB',
+                         f"setpts='{clip.speed.pts_expression(clip.in_ms)}'"]
         chain.extend(f'{name}={args}' for name, args in filters(clip.effect, clip.effect_strength))
         x, y, opacity = clip.x, clip.y, clip.opacity
         if clip.keyframes:
             from video_edit_keyframes import expression
-            clock = f't*1000-{0 if clip.overlap_ms else start}+{clip.in_ms}'
-            x = expression(clip.keyframes, 'x', clock)
-            y = expression(clip.keyframes, 'y', clock)
-            opacity = expression(clip.keyframes, 'opacity', clock.replace('t', 'T'))
+            def source_clock(symbol):
+                elapsed = f'{symbol}*1000-{0 if clip.overlap_ms else start}'
+                if clip.speed:
+                    return clip.speed.source_expression(clip.in_ms, elapsed)
+                return f'{elapsed}+{clip.in_ms}'
+
+            x = expression(clip.keyframes, 'x', source_clock('t'))
+            y = expression(clip.keyframes, 'y', source_clock('t'))
+            opacity = expression(clip.keyframes, 'opacity', source_clock('T'))
             chain.append("format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
                          f"a='alpha(X,Y)*({opacity})/100',format=rgba")
         else:

@@ -108,7 +108,7 @@ def _image_effects(image, chain):
 
 
 class ScenePreview:
-    """One decoder per visible lane, never a cache of whole clips."""
+    """One decoder per active clip, including both sides of a transition."""
 
     def __init__(self):
         self.decoders = {}
@@ -148,7 +148,7 @@ class ScenePreview:
             x = round(width * c.x / 100 - image.width / 2)
             y = round(height * c.y / 100 - image.height / 2)
             alpha = image.getchannel('A').point(lambda a: a * c.opacity / 100)
-            elapsed = position - c.in_ms
+            elapsed = c.elapsed_at(position)
             if 0 <= elapsed < c.overlap_ms:
                 incoming = Image.new('RGB', canvas.size)
                 incoming.paste(image, (x, y), alpha)

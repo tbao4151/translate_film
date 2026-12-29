@@ -93,6 +93,45 @@ class TimelineExportTest(unittest.TestCase):
         self.assertAlmostEqual(self.pixel('0.7', 640, 360)[2], 127, delta=12)
         self.assertLess(self.pixel('1.3', 960, 360)[2], 12)
 
+    def test_ramp_and_constant_speed_change_frames_and_audio_at_same_time(self):
+        from video_edit_project import Project
+        from video_edit_audio import mix_command
+        p = Project(self.dest.with_suffix('.json'))
+        clip = p.append(p.add_video(self.media['landscape']))
+        self.assertTrue(hasattr(p, 'set_speed'))
+        for first, last, duration, before, after in [(50, 150, 2.0, '1.05', '1.45'),
+                                                      (200, 200, 1.0, '0.3', '0.65')]:
+            p.set_speed(clip, first, last)
+            self.dest = self.dest.with_name(f'speed-{first}.mp4')
+            self.export(p.media, p.clips)
+            self.assertAlmostEqual(self.video_duration(), duration, delta=.02)
+            self.assertGreater(self.pixel(before, 640, 360)[0], 210)
+            self.assertGreater(self.pixel(after, 640, 360)[1], 210)
+            self.assertLess(self.peak_audio(before), 50)
+            self.assertGreater(self.peak_audio(after), 900)
+            pcm = subprocess.check_output(mix_command(p.media, p.clips, p.mixer, 700), timeout=10)
+            self.assertEqual(len(pcm), (duration*1000 - 700) * 192)
+            self.assertGreater(max(map(abs, array('h', pcm)[-19200:])), 700)
+
+    def test_slowed_transition_keeps_fade_on_timeline_and_opacity_in_source(self):
+        from video_edit_project import Project
+        p = Project(self.dest.with_suffix('.json'))
+        a = p.append(p.add_video(self.media['landscape']))
+        b = p.append(p.add_video(self.media['portrait']))
+        p.trim(a, 1100, 2000)
+        p.trim(b, 200, 1200)
+        p.set_transition(b, 'fade', 600)
+        self.assertTrue(hasattr(p, 'set_speed'))
+        p.set_speed(b, 50, 50)
+        p.set_keyframe(b, 200, 50, 50, 100)
+        p.set_keyframe(b, 1200, 50, 50, 0)
+        self.export(p.media, p.clips)
+        self.assertAlmostEqual(self.video_duration(), 2.3, delta=.01)
+        _, green, blue = self.pixel('0.6', 640, 360)
+        self.assertAlmostEqual(green, 127, delta=14)
+        self.assertAlmostEqual(blue, 108, delta=14)
+        self.assertAlmostEqual(self.pixel('1.3', 640, 360)[2], 127, delta=14)
+
     def test_fade_wipe_and_sound_follow_the_overlap(self):
         from video_edit_project import Project
         from video_edit_audio import mix_command

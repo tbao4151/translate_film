@@ -102,6 +102,54 @@ class LayerTest(unittest.TestCase):
         self.p.undo()
         self.assertEqual(self.p.duration_ms, 5400)
 
+    def test_speed_ramp_inverse_survives_trim_split_keyframes_and_save(self):
+        self.assertTrue(hasattr(self.p, 'set_speed'))
+        self.p.set_speed(self.main, 50, 150)
+        c = self.p.clips[0]
+        self.assertEqual(c.duration_ms, 2000)
+        self.assertEqual(c.source_at(1000), 750)
+        self.assertEqual(c.elapsed_at(750), 1000)
+        self.p.set_keyframe(self.main, 750, 30, 50, 100)
+        self.p.split(self.main, 750)
+        self.assertEqual([c.duration_ms for c in self.p.clips], [1000, 1000])
+        self.assertEqual(self.p.clips[1].source_at(500), 1312)
+        self.p.save()
+        self.assertEqual(Project(self.path).clips, self.p.clips)
+        a = self.layer(500)
+        self.p.set_speed(a, 200, 200)
+        self.p.trim(a, 400, 2000)
+        self.assertEqual((self.p.clips[-1].start_ms, self.p.clips[-1].duration_ms), (700, 800))
+        for invalid in [0, 24, 401, 1.5, True]:
+            with self.assertRaises(ValueError):
+                self.p.set_speed(a, 100, invalid)
+        self.p.undo()
+        self.assertEqual(self.p.clips[-1].duration_ms, 1000)
+
+    def test_speed_keeps_fixed_lanes_and_transition_duration(self):
+        b = self.p.append(self.video)
+        layer = self.layer(2700)
+        self.p.set_transition(b, 'fade', 500)
+        self.assertTrue(hasattr(self.p, 'set_speed'))
+        self.p.set_speed(self.main, 50, 50)
+        self.assertEqual([s for s, c in self.p.placements()], [0, 3500, 2700])
+        with self.assertRaises(ValueError):
+            self.p.set_speed(b, 400, 400)
+        self.p.trim(layer, 500, 1500)
+        self.p.set_speed(layer, 150, 50)
+        self.p.trim(layer, 200, 1600)
+        c = self.p.clips[-1]
+        self.assertEqual((c.start_ms, c.duration_ms), (3000, 1400))
+        self.assertEqual([c.source_at(ms) for ms in (0, 200, 700, 1200, 1400)], [200, 500, 1125, 1500, 1600])
+        self.p.split(layer, 1125)
+        self.assertEqual(self.p.clips[-1].start_ms, 3700)
+        self.p.save()
+        data = json.loads(self.path.read_text('utf-8'))
+        self.assertEqual(data['version'], 8)
+        data['clips'][-1]['speed']['end'] = 500
+        self.path.write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            Project(self.path)
+
     def test_split_move_and_delete_are_atomic(self):
         a = self.layer(200)
         b = self.p.split(a, 500)
