@@ -21,6 +21,75 @@ class LayerTest(unittest.TestCase):
         self.assertTrue(hasattr(self.p, 'add_track'), 'Missing layer placement')
         return self.p.add_track(self.video, start)
 
+    def test_caption_copies_follow_repeated_cuts_not_overlays(self):
+        p = self.p
+        p.trim(self.main, 500, 1500)
+        p.split(self.main, 950)
+        other = p.append(self.video)
+        p.set_speed(other, 200, 200)
+        self.layer(250)
+        srt = self.path.with_suffix('.srt')
+        srt.write_text('1\n0.2 --> 0.8\nChào!\n\n2\n0.9 --> 1.2\nTiếng Việt\n\n3\n1.6 --> 2\nHết.', 'utf-8')
+        original = srt.read_bytes()
+        self.assertTrue(hasattr(p, 'import_captions'))
+        p.import_captions(self.path.with_suffix('.mp4'), srt)
+        self.assertEqual([(c.start_ms, c.end_ms, c.text, c.partial) for c in p.captions], [
+            (0, 300, 'Chào!', True), (400, 700, 'Tiếng Việt', False), (1100, 1400, 'Chào!', False),
+            (1450, 1600, 'Tiếng Việt', False), (1800, 2000, 'Hết.', False)])
+        self.assertEqual(len({c.id for c in p.captions}), 5)
+        before = p.captions
+        key = before[0].id
+        p.update_caption(key, 100, 320, 'Chào bạn nhé!')
+        self.assertEqual((p.captions[0].id, p.captions[0].partial), (key, False))
+        self.assertEqual(p.captions[2].text, 'Chào!')
+        p.save()
+        self.assertEqual(Project(self.path).captions, p.captions)
+        self.assertEqual(srt.read_bytes(), original)
+        p.undo()
+        self.assertEqual(p.captions, before)
+        p.undo()
+        self.assertEqual(p.captions, ())
+
+    def test_caption_ramp_and_transition_switch_at_halfway(self):
+        p = self.p
+        p.set_speed(self.main, 50, 150)
+        p.set_transition(p.append(self.video), 'fade', 400)
+        srt = self.path.with_suffix('.srt')
+        srt.write_text('1\n0 --> 0.3\nMột\n\n2\n0.75 --> 2\nHai', 'utf-8')
+        self.assertTrue(hasattr(p, 'import_captions'))
+        p.import_captions(self.path.with_suffix('.mp4'), srt)
+        self.assertEqual([(c.start_ms, c.end_ms) for c in p.captions[1:]], [(1000, 1800), (1800, 1900), (2350, 3600)])
+        before = p.captions
+        p.set_speed(self.main, 100, 100)
+        self.assertEqual(p.captions, before)
+        p.remove_caption(before[1].id)
+        self.assertEqual(len(p.captions), 3)
+        p.undo()
+        self.assertEqual(p.captions, before)
+
+    def test_caption_invalid_edits_and_failed_import_preserve_copy_and_history(self):
+        p = self.p
+        self.assertTrue(hasattr(p, 'add_caption'))
+        key = p.add_caption(100, 500, 'Xin chào')
+        before = p.captions
+        p.add_caption(600, 950, 'Câu hai')
+        for a, b, text in [(True, 110, 'a'), (100, 0, 'b'), (0, 601, 'c'), (10, 50, '  '), (5, 10, None)]:
+            with self.assertRaises(ValueError):
+                p.update_caption(key, a, b, text)
+        srt = self.path.with_suffix('.srt')
+        srt.write_text('1\n5 --> 9\nNgoài', 'utf-8')
+        with self.assertRaises(ValueError):
+            p.import_captions(self.path.with_suffix('.mp4'), srt)
+        p.save()
+        data = json.loads(self.path.read_text('utf-8'))
+        self.assertEqual(data['version'], 9)
+        data['captions'][0]['id'] = self.main
+        self.path.write_text(json.dumps(data), 'utf-8')
+        with self.assertRaises(ValueError):
+            Project(self.path)
+        p.undo()
+        self.assertEqual(p.captions, before)
+
     def test_layers_overlap_without_rippling_and_survive_roundtrip(self):
         a, b = self.layer(500), self.layer()
         self.p.trim(a, 100, 1200)

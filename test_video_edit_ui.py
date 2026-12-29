@@ -74,6 +74,71 @@ class VideoEditUI(unittest.TestCase):
 
         self.wait_for(lambda: editor.preview_image is not previous and has_color())
 
+    def test_caption_import_cancel_draft_and_edit_copy_in_real_preview(self):
+        from PIL import Image
+        srt = self.revision / 'edited.vi.srt'
+        srt.write_text('1\n00:00:00,200 --> 00:00:01,200\nChào bạn!', 'utf-8')
+        original = srt.read_bytes()
+        self.app.active_srt = srt
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        self.assertTrue(hasattr(e, 'caption_import'))
+        self.app.dirty = True
+        with patch('tkinter.messagebox.askyesnocancel', return_value=None):
+            e.caption_import.invoke()
+        self.assertFalse(e.project.captions)
+        self.app.dirty = False
+        e.geometry('840x690')
+        e.caption_import.invoke()
+        self.app.update()
+        self.assertEqual(e.caption_text.get(), 'Chào bạn!')
+        self.assertTrue(e.caption_apply.winfo_ismapped())
+        self.assertTrue(e.timeline.find_withtag('caption'))
+        e.caption_text.set('Hẹn gặp lại!')
+        e.caption_start.set('0,500')
+        e.caption_end.set('1.500')
+        e.caption_apply.invoke()
+        copy = e.project.captions
+        self.assertEqual((copy[0].start_ms, copy[0].end_ms, copy[0].text), (500, 1500, 'Hẹn gặp lại!'))
+        for ms, visible in [(499, False), (500, True), (1499, True), (1500, False)]:
+            self.assert_preview(e, ms, 0)
+            image = Image.open(BytesIO(e.tk.call(str(e.preview_image), 'data', '-format', 'png')))
+            band = image.crop((0, image.height * 2 // 3, image.width, image.height))
+            self.assertEqual(band.getchannel('G').getextrema()[1] > 170, visible)
+        e.save_button.invoke()
+        with patch('tkinter.messagebox.askyesno', return_value=False):
+            e.caption_import.invoke()
+        self.assertEqual(e.project.captions, copy)
+        e.close()
+        e = self.open_editor()
+        self.assertEqual(e.project.captions, copy)
+        self.assertEqual(srt.read_bytes(), original)
+
+    def test_caption_lane_drag_undo_and_save_pending_text(self):
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        self.assertTrue(hasattr(e, 'caption_add'))
+        e.seek(500)
+        e.caption_add.invoke()
+        e.caption_text.set('Đây là bản thử.')
+        e.caption_end.set('1.000')
+        e.save_button.invoke()
+        self.app.update()
+        before = e.project.captions
+        self.assertEqual(before[0].text, 'Đây là bản thử.')
+        e._scroll_tracks('moveto', 1)
+        x1, y1, x2, y2 = e.timeline.coords('caption')
+        y = round((y1+y2)/2-e.timeline.canvasy(0))
+        for action, x in [('ButtonPress-1', (x1+x2)/2), ('B1-Motion', e._x(1050)), ('ButtonRelease-1', e._x(1050))]:
+            e.timeline.event_generate(f'<{action}>', x=round(x), y=y)
+        self.assertAlmostEqual(e.project.captions[0].start_ms, 800, delta=6)
+        self.assertFalse(e.save_button.instate(['disabled']))
+        e.undo_button.invoke()
+        self.assertEqual(e.project.captions, before)
+        self.assertTrue(e.save_button.instate(['disabled']))
+        e.caption_delete.invoke()
+        self.assertFalse(e.project.captions)
+
     def test_speed_ramp_maps_tk_preview_marker_and_split(self):
         e = self.open_editor()
         self.wait_for(lambda: e.project.clips)

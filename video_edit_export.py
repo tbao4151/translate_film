@@ -116,7 +116,7 @@ def _run_graph(cmd, graph, output, job, progress):
         job.run(cmd, line_callback=progress)
 
 
-def _render_scene(media, clips, effects, inputs, output, job, mixer):
+def _render_scene(media, clips, effects, inputs, output, job, mixer, captions):
     length = max(start + c.duration_ms for start, c in placements(clips))
     total = max(1, (length * _FPS + 500) // 1000)
     samples = total * _SAMPLES_PER_FRAME
@@ -188,6 +188,13 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
         for name, args in chain:
             graph.append(f"[{picture}]{name}={args}:enable='gte(n,{first})*lt(n,{stop})'[fx{len(graph)}]")
             picture = f'fx{len(graph)-1}'
+    if captions:
+        from video_edit_captions import write_subtitles
+        track = output.parent / 'captions.nut'
+        write_subtitles(track, captions, total, _FPS, job)
+        cmd.extend(['-protocol_whitelist', 'file', '-f', 'nut', '-i', str(track)])
+        graph.append(f'[{picture}][{len(clips)}:v]overlay=y=H-h[subtitled]')
+        picture = 'subtitled'
     graph.append(f'[{picture}]format=yuv420p[v]')
     graph.extend(mix_graph(sounds, samples))
     filters_text = ';'.join(graph)
@@ -199,7 +206,7 @@ def _render_scene(media, clips, effects, inputs, output, job, mixer):
 
 
 def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path, job: Job,
-                    effects: tuple[EffectBlock, ...] = (), *, mixer=DEFAULT_MIXER) -> Path:
+                    effects: tuple[EffectBlock, ...] = (), *, mixer=DEFAULT_MIXER, captions=()) -> Path:
     """Export a timeline snapshot; leave sources and existing outputs untouched."""
     job.check()
     if not clips:
@@ -251,8 +258,8 @@ def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path
     with TemporaryDirectory(prefix='.vietsub-edit-', dir=target.parent) as folder:
         staged = Path(folder)
         output = staged / 'timeline.mp4'
-        if needs_mix(clips, mixer) or any(c.advanced or media[c.media_id].image for c in clips):
-            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job, mixer)
+        if captions or needs_mix(clips, mixer) or any(c.advanced or media[c.media_id].image for c in clips):
+            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job, mixer, captions)
         else:
             count = len(segments)
             # Round cumulative cuts, reserving at least one frame per clip.

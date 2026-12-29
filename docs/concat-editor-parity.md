@@ -25,7 +25,12 @@ Chỉ đánh dấu khớp sau khi thử cùng một thao tác trong CapCut Deskt
 3. **Phụ đề và giọng Việt:** hiển thị câu trên timeline, nghe và dời từng đoạn giọng, chỉnh âm lượng tương đối với tiếng gốc; kiểm tra phụ đề và tiếng Việt ở đầu, giữa và cuối MP4.
 4. **Hiệu ứng và chuyển động:** thử chồng hiệu ứng, chỉnh cường độ, nội suy keyframe/ramp và chuyển cảnh; xác nhận các mốc đầu/giữa/cuối khớp giữa khung xem và bản xuất.
 
-Ưu tiên ghép các công cụ Vietsub đã có vào bàn dựng: dùng vùng theo thời gian và bước render làm sạch cho che mờ/thay logo; giữ khác biệt giữa vùng làm sạch bám nguồn và ảnh phủ đặt theo mốc bản dựng. Ánh xạ phụ đề theo từng lần clip xuất hiện, kể cả khi lặp nguồn; dùng ID câu ổn định để thay clip giọng thay vì chèn trùng. Các tích hợp này chưa có trong BaoNghia.
+Ưu tiên ghép các công cụ Vietsub đã có vào bàn dựng: dùng vùng theo thời gian và bước render làm sạch cho che mờ/thay logo; giữ khác biệt giữa vùng làm sạch bám nguồn và ảnh phủ đặt theo mốc bản dựng. BaoNghia đã ánh xạ phụ đề theo từng lần video gốc xuất hiện trên V1. Tích hợp vùng làm sạch và thay clip giọng theo ID câu vẫn chưa có.
+
+### Ca thử phụ đề — 29/12/2026
+
+- Trong BaoNghia, giữ 0,50–1,50 s, tách ở 0,95 s rồi nối lại cùng nguồn 2 s chạy 2×. Câu 0,90–1,20 s thành **một** khối 0,40–0,70 s và một bản sao riêng 1,45–1,60 s; lớp phủ không tạo thêm câu. Với ramp 50→150% và hòa tan 400 ms, hai bên đổi lời ở 1,80 s. Sửa mốc hình sau nhập không dời câu.
+- Câu đã sửa 500–1500 ms hiện trên Tk ở 500 và 1499 ms, không hiện ở 499 và 1500 ms. Ca xuất khác, sau FX đơn sắc, hai câu 501–700 và 1000–1450 ms hiện chính xác ở khung 16–20 và 30–43 trong 60 khung (đếm từ 0); còn tiếng. Không đổi SRT khi lưu/mở lại. Chưa đo thao tác tương ứng trong CapCut.
 
 ### Ca thử tốc độ và chuyển cảnh — 29/12/2026
 

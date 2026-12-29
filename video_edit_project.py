@@ -13,12 +13,13 @@ import tempfile
 from uuid import uuid4
 
 import engine
+from video_edit_captions import Caption, map_captions, ordered_captions
 from video_edit_effects import filters
 from video_edit_keyframes import Keyframe, pose_at
 from video_edit_speed import Speed
 
 
-_VERSION = 8
+_VERSION = 9
 _MAX_EFFECT_END_MS = 2**31 - 1
 # Single-file containers only: do not let demuxers open playlist or sidecar URLs.
 VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mpegvideo'
@@ -186,6 +187,7 @@ class Project:
         self._clips: tuple[Clip, ...] = ()
         self._effects: tuple[EffectBlock, ...] = ()
         self._mixer = DEFAULT_MIXER
+        self._captions: tuple[Caption, ...] = ()
         self._history = []
         self._saved = self._read_manifest()
         if self._saved is not None:
@@ -206,6 +208,42 @@ class Project:
     @property
     def duration_ms(self) -> int:
         return max((start + c.duration_ms for start, c in self.placements()), default=0)
+
+    @property
+    def captions(self) -> tuple[Caption, ...]:
+        return self._captions
+
+    def import_captions(self, source, srt):
+        rows = map_captions(source, srt, self._media, self.placements())
+        self._set_captions(rows)
+
+    def add_caption(self, start_ms, end_ms, text):
+        row = Caption(self._new_id(), start_ms, end_ms, text)
+        self._set_captions((*self._captions, row))
+        return row.id
+
+    def update_caption(self, identifier, start_ms, end_ms, text):
+        row = self._require_caption(identifier)
+        updated = Caption(row.id, start_ms, end_ms, text)
+        if row.partial and row.text == updated.text:
+            updated = replace(updated, partial=True)
+        self._set_captions(tuple(updated if c == row else c for c in self._captions))
+
+    def remove_caption(self, identifier):
+        row = self._require_caption(identifier)
+        self._set_captions(tuple(c for c in self._captions if c != row))
+
+    def _require_caption(self, identifier):
+        for row in self._captions:
+            if row.id == identifier:
+                return row
+        raise ValueError('Hãy chọn một câu phụ đề trên timeline.')
+
+    def _set_captions(self, rows):
+        ordered = ordered_captions(rows)
+        if ordered != self._captions:
+            self._remember()
+            self._captions = ordered
 
     def placements(self):
         return placements(self._clips)
@@ -396,17 +434,19 @@ class Project:
     def undo(self) -> bool:
         if not self._history:
             return False
-        self._media, self._clips, self._effects, self._mixer = self._history.pop()
+        self._media, self._clips, self._effects, self._mixer, self._captions = self._history.pop()
         return True
 
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': (_VERSION if any(c.speed for c in self._clips) else
+            'version': (_VERSION if self._captions else
+                        8 if any(c.speed for c in self._clips) else
                         7 if any(c.overlap_ms for c in self._clips) else
                         6 if needs_mix(self._clips, self._mixer) else
                         5 if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4),
             'mixer': [asdict(level) for level in self._mixer],
+            'captions': [asdict(c) for c in self._captions],
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
                             'has_audio': media.has_audio, 'image': media.image} for key, media in self._media.items()},
             'clips': [asdict(c) for c in self._clips],
@@ -517,6 +557,14 @@ class Project:
                     blocks.append(self._make_effect(identifier, row['start_ms'], row['end_ms'],
                                                     row['effect'], row.get('strength', 100)))
                 self._effects = self._order_effects(blocks)
+            if data['version'] >= 9:
+                if not isinstance(data['captions'], list):
+                    raise ValueError('Thiếu danh sách phụ đề.')
+                self._captions = ordered_captions(Caption(**row) for row in data['captions'])
+                for caption in self._captions:
+                    if caption.id in ids:
+                        raise ValueError('Mã câu phụ đề bị trùng.')
+                    ids.add(caption.id)
         except (ValueError, KeyError, TypeError, RecursionError) as exc:
             raise ValueError(f'Tệp timeline không hợp lệ. Hãy mở bản sao đúng định dạng. ({exc})') from exc
 
@@ -555,7 +603,7 @@ class Project:
 
     def _remember(self) -> None:
         # Mutations replace these containers rather than modifying the saved state.
-        self._history.append((self._media, self._clips, self._effects, self._mixer))
+        self._history.append((self._media, self._clips, self._effects, self._mixer, self._captions))
 
     def _require_clip(self, clip_id: str) -> tuple[int, Clip]:
         for index, clip in enumerate(self._clips):
@@ -579,5 +627,6 @@ class Project:
             identifier = uuid4().hex
             if (identifier not in self._media
                     and all(clip.id != identifier for clip in self._clips)
-                    and all(block.id != identifier for block in self._effects)):
+                    and all(block.id != identifier for block in self._effects)
+                    and all(c.id != identifier for c in self._captions)):
                 return identifier

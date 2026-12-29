@@ -118,7 +118,7 @@ class ScenePreview:
             decoder.close()
         self.decoders.clear()
 
-    def read(self, layers, width, height, timed, composite):
+    def read(self, layers, width, height, timed, composite, caption=''):
         if not composite and len(layers) == 1:
             clip, media, position = layers[0]
             if 0 not in self.decoders:
@@ -162,4 +162,8 @@ class ScenePreview:
                 canvas.paste(image, (x, y), alpha)
         if timed:
             canvas = _image_effects(canvas, filters(*timed))
+        if caption:
+            from video_edit_captions import subtitle_strip
+            strip = subtitle_strip(caption).resize((width, round(height * .3)), Image.Resampling.LANCZOS)
+            canvas.paste(strip, (0, height - strip.height), strip)
         return f'P6\n{width} {height}\n255\n'.encode('ascii') + canvas.tobytes()

@@ -15,7 +15,7 @@ cd translate_film
 
 ## Giao diện
 
-[Tạo phụ đề](screenshots/01-tao-phu-de.png) · [Biên tập phụ đề](screenshots/02-bien-tap.png) · [Cài đặt nâng cao](screenshots/03-cai-dat.png) · [Xuất video Vietsub](screenshots/04-xuat-video.png) · [Bàn dựng thử nghiệm](screenshots/16-toc-do.png) · [Trình biên tập Concat](screenshots/09-concat-mau.png) · [00 Cài đặt AI](screenshots/07-cai-dat-ai.png). Ảnh bàn dựng và Concat dùng clip tổng hợp trên Windows; ảnh cài đặt AI không có khóa thật. Ba ảnh desktop đầu là ảnh bản 2.0 trên Linux.
+[Tạo phụ đề](screenshots/01-tao-phu-de.png) · [Biên tập phụ đề](screenshots/02-bien-tap.png) · [Cài đặt nâng cao](screenshots/03-cai-dat.png) · [Xuất video Vietsub](screenshots/04-xuat-video.png) · [Bàn dựng thử nghiệm](screenshots/17-phu-de.png) · [Tốc độ và keyframe](screenshots/16-toc-do.png) · [Trình biên tập Concat](screenshots/09-concat-mau.png) · [00 Cài đặt AI](screenshots/07-cai-dat-ai.png). Ảnh bàn dựng và Concat dùng clip tổng hợp trên Windows; ảnh cài đặt AI không có khóa thật. Ba ảnh desktop đầu là ảnh bản 2.0 trên Linux.
 
 ![Giao diện tạo phụ đề](screenshots/01-tao-phu-de.png)
 
@@ -152,11 +152,16 @@ Kéo hai vách dọc để đổi độ rộng kho video hoặc bảng thuộc t
 
 Hình dùng đường tốc độ hai đầu, chưa có tay nắm đường cong nhiều điểm. Tiếng dùng `atempo` theo tối đa 48 đoạn mỗi clip để hạn chế đổi cao độ; ở tốc độ cực chậm hoặc ramp dài có thể nghe sai khác tại mốc nối, hoặc tiếng lệch nhẹ so với hình. Nếu nghe thử dự án có nhiều ramp bị lỗi, kiểm tra phiên bản FFmpeg có hỗ trợ `-/filter_complex`.
 
-![Bàn dựng BaoNghia EditVideo trên Windows: tốc độ V1 và hai keyframe của ảnh V2](screenshots/16-toc-do.png)
+13. **Phụ đề Việt:** sau khi dựng hình, bấm **Nhập phụ đề** để chép bản dịch đã lưu vào làn **Phụ đề**. Chỉ các đoạn của video gốc trên V1 nhận câu. Mỗi lần lặp có bản sao riêng; tách liền mạch không nhân đôi lời. Mốc tính theo phần nguồn còn lại và tốc độ, đổi câu ở giữa vùng chuyển cảnh. Dấu `!` báo lời bị cắt một phần: kiểm tra và sửa nội dung. Nếu SRT có câu chồng nhau, sửa mốc ở bản dịch rồi nhập lại.
+14. **Sửa hoặc thêm câu:** chọn một khối phụ đề hoặc đặt vạch ở khoảng trống rồi bấm **+ Câu**. Sửa chữ và mốc giây từ đầu bản dựng trong **Thuộc tính**, bấm **Áp dụng câu** hoặc Enter. Kéo thân để dời, kéo mép để đổi mốc; không cho chồng câu. Dùng **Xóa câu**, **Hoàn tác** và **Lưu timeline** như khi chỉnh clip. Timeline có phụ đề dùng v9, không ghi ngược vào SRT. Sau khi chỉnh hình, tự căn lại câu hoặc xác nhận nhập lại để thay toàn bộ bản sao. Phụ đề không kéo dài video.
+
+Chữ được ghép sau FX vào khung xem 16:9 và in trực tiếp lên hình MP4, không phải một luồng có thể tắt. Câu ngắn hơn một khung hình có thể không hiện khi xuất. Kiểu chữ cố định, tự ngắt dòng thay cho xuống dòng gốc; cần Arial, DejaVu Sans hoặc Liberation Sans **đậm** trên máy. Nếu chữ bị thu quá nhỏ, chia câu và chỉnh lại mốc.
+
+![BaoNghia EditVideo trên Windows: sửa bản sao phụ đề và xem chữ trên hình](screenshots/17-phu-de.png)
 
 Dùng FFmpeg, FFprobe, FFplay và PyAV từ bộ cài hiện có; mọi thao tác chạy cục bộ. Hỗ trợ các tệp video đơn như MP4, MOV, MKV và WebM; không nhận URL hay danh sách phát. Clip đã xác định không có luồng tiếng sẽ phát im lặng. Nếu có hình nhưng không có tiếng, kiểm tra nút **Bật tiếng**, âm lượng trên tab **Âm**, thiết bị phát mặc định và `where ffplay`. Khi thiếu FFplay hoặc tiến trình âm thanh trả mã lỗi, bàn dựng báo ở thanh trạng thái và vẫn phát hình. Không cần tạo tệp nghe thử. Tiếng có thể vào trễ hoặc ngắt ngắn tại điểm nối do hình và tiếng dùng bộ đệm riêng; clip rất ngắn có thể hết trước khi tiếng kịp phát.
 
-**Chưa có chồng nhiều khối FX, ramp đầu/cuối hiệu ứng, đường tốc độ nhiều điểm, nhập tệp âm thanh rời, làn phụ đề/giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
+**Chưa có chồng nhiều khối FX, ramp đầu/cuối hiệu ứng, đường tốc độ nhiều điểm, nhập tệp âm thanh rời, làn giọng Việt hoặc làm mờ theo vùng/thay logo trong bàn dựng mới.** Tiếp tục dùng quy trình xuất Vietsub hoặc Concat cho các tác vụ tương ứng; chúng không đọc timeline mới. Xem [đối chiếu thao tác trên cùng một clip](docs/concat-editor-parity.md#thử-trực-tiếp-trên-cùng-một-video-cục-bộ).
 
 ### Biên tập video bằng Concat
 
@@ -469,6 +474,7 @@ Repository chính thức: [tbao4151/translate_film](https://github.com/tbao4151/
 | 2.1.0 RC1 — Ghép nhiều làn (vmnghia) | Thêm video, ảnh và kéo giữa các làn; chỉnh vị trí, kích thước, độ hiện. Ghép ảnh trong khung xem và MP4. | Lúc này mới xuất tiếng V1. |
 | 2.1.0 RC1 — Keyframe (vmnghia) | Đặt, sửa và xóa mốc cho tâm và độ hiện trong preview và MP4. | Chưa có đường cong tùy biến. |
 | 2.1.0 RC1 — Trộn tiếng (vmnghia) | Nghe thử và xuất nhiều làn, chỉnh âm lượng và tắt riêng clip hoặc làn, hoàn tác và lưu trong timeline v6. | Giữ im tiếng lớp phủ của v5. |
+| 2.1.0 RC1 — Phụ đề trên bàn dựng (vmnghia) | Nhập theo từng đoạn V1, thêm, sửa và dời câu; xem và in lên MP4 sau hiệu ứng. | Bản sao độc lập trong timeline v9, không sửa SRT. |
 | 2.1.0 RC1 — Tốc độ (vmnghia) | Chạy đều hoặc tăng/giảm dần 25–400%, giữ mốc nguồn khi cắt và tách, đồng bộ khung xem và MP4. | Timeline v8, sửa lệnh nghe thử quá dài trên Windows. |
 | 2.1.0 RC1 — Chuyển cảnh (vmnghia) | Hòa tan và quét trái giữa hai clip V1, chỉnh mili giây, trộn chéo tiếng khi xem và xuất. | Không dời FX và lớp phủ. |
 

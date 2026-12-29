@@ -769,8 +769,12 @@ class App(tk.Tk):
             if self.video_editor.manifest==manifest:
                 self.video_editor.deiconify(); self.video_editor.lift(); return
             if not self.video_editor.close(): return
+        def saved_translation():
+            if not self.project or self.project[:2] != (root,video) or self.worker or not self.active_srt:
+                raise ValueError('Mở lại đúng bản dịch và lưu phụ đề trước khi nhập.')
+            return self.active_srt if self.ensure_saved() else None
         try:
-            self.video_editor=VideoEditor(self,manifest,video)
+            self.video_editor=VideoEditor(self,manifest,video,saved_translation)
         except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror('Không mở được bàn dựng',str(exc),parent=self)
 

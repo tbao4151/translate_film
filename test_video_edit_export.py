@@ -80,6 +80,23 @@ class TimelineExportTest(unittest.TestCase):
                           '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1')
         return max(map(abs, array('h', pcm)))
 
+    def test_caption_pixels_after_fx_at_half_open_frame_boundaries(self):
+        from video_edit_project import Project
+        p = Project(self.dest.with_suffix('.json'))
+        p.append(p.add_video(self.media['landscape']))
+        p.add_effect(0, 2000, 'mono')
+        self.assertTrue(hasattr(p, 'add_caption'))
+        p.add_caption(501, 700, 'Tiếng Việt: Đợi mình nhé!')
+        p.add_caption(1000, 1450, r'{\pos(0,0)} Ở đây!')
+        self.export(p.media, p.clips, captions=p.captions, effects=p.effects)
+        raw = self.ffmpeg('-i', self.dest, '-an', '-vf', 'crop=800:180:240:540,format=gray',
+                          '-threads:v', '1', '-f', 'rawvideo', 'pipe:1')
+        size = 800 * 180
+        self.assertEqual(len(raw), size * 60)
+        white = [i for i in range(60) if max(raw[i*size:(i+1)*size]) > 225]
+        self.assertEqual(white, [*range(16, 21), *range(30, 44)])
+        self.assertGreater(self.peak_audio('1.5'), 700)
+
     def test_keyframed_motion_and_opacity_are_visible_in_export(self):
         from video_edit_project import Project
         p = Project(self.dest.with_suffix('.json'))
