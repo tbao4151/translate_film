@@ -1,4 +1,4 @@
-"""Render the experimental editor's single video lane to a new local MP4."""
+"""Render a local timeline snapshot, with a fast path for simple cuts."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from engine import Job, check_tools
 from video_edit_effects import filters
-from video_edit_project import Clip, EffectBlock, Media, VIDEO_FORMATS
+from video_edit_project import Clip, EffectBlock, Media, VIDEO_FORMATS, ordered_clips, placements
 
 
 _FPS = 30
@@ -92,6 +92,10 @@ def _render_clip(source, video_index, audio_index, clip, chain, timed, frames, o
            '-map', '[v]', '-map', '[a]', '-map_metadata', '-1', '-map_chapters', '-1',
            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'pcm_s16le',
            '-f', 'nut', str(output)]
+    _run_graph(cmd, graph, output, job, progress)
+
+
+def _run_graph(cmd, graph, output, job, progress):
     # CreateProcess limits the serialized command to 32767 UTF-16 units (including NUL).
     if len(subprocess.list2cmdline(cmd).encode('utf-16-le')) // 2 < 32767:
         job.run(cmd, line_callback=progress)
@@ -108,6 +112,60 @@ def _render_clip(source, video_index, audio_index, clip, chain, timed, frames, o
         # Older FFmpeg releases use this option instead of file indirection.
         cmd[i] = '-filter_complex_script'
         job.run(cmd, line_callback=progress)
+
+
+def _render_scene(media, clips, effects, inputs, output, job):
+    length = max(start + c.duration_ms for start, c in placements(clips))
+    total = max(1, (length * _FPS + 500) // 1000)
+    samples = total * _SAMPLES_PER_FRAME
+    cmd = [*_FFMPEG, '-filter_complex_threads', '2']
+    graph = [f'color=black:s=1280x720:r=30,trim=end_frame={total}[base]',
+             f'anullsrc=r=48000:cl=stereo,atrim=end_sample={samples}[silence]']
+    picture, sounds = 'base', ['silence']
+    for i, (start, clip) in enumerate(placements(clips)):
+        job.check()
+        path, video, audio = inputs[clip.media_id]
+        if media[clip.media_id].image:
+            # A single still, never an image sequence or a pattern from a manifest.
+            from PIL import Image
+            with Image.open(path, formats=('PNG', 'JPEG')) as image:
+                if image.width * image.height > 32_000_000:
+                    raise ValueError('Ảnh quá lớn.')
+                path = output.parent / f'still-{i}.png'
+                image.convert('RGBA').save(path)
+            cmd.extend(['-protocol_whitelist', 'file', '-f', 'png_pipe', '-i', str(path)])
+        else:
+            cmd.extend([*_LOCAL_VIDEO, '-threads', '2', '-ss', f'{clip.in_ms / 1000:.3f}', '-i', str(path)])
+        first = (start * _FPS + 999) // 1000
+        stop = ((start + clip.duration_ms) * _FPS + 999) // 1000
+        w, h = 1280 * clip.scale / 100, 720 * clip.scale / 100
+        chain = ['fps=30:start_time=0', 'tpad=stop_mode=clone:stop=-1', f'trim=end_frame={max(1, stop-first)}',
+                 f'setpts=PTS-STARTPTS+{first}',
+                 f"scale=w='max(2,trunc(min({w},{h}*dar)/2)*2)':h='max(2,trunc(min({h},{w}/dar)/2)*2)'",
+                 'setsar=1', 'format=rgba']
+        chain.extend(f'{name}={args}' for name, args in filters(clip.effect, clip.effect_strength))
+        chain.extend(['format=rgba', f'colorchannelmixer=aa={clip.opacity / 100}'])
+        graph.append(f'[{i}:{video}]' + ','.join(chain) + f'[layer{i}]')
+        graph.append(f'[{picture}][layer{i}]overlay=x=W*{clip.x}/100-w/2:y=H*{clip.y}/100-h/2:'
+                     f"eof_action=pass:enable='gte(t,{first}/30)*lt(t,{stop}/30)'[stack{i}]")
+        picture = f'stack{i}'
+        if audio is not None and not clip.track_index:
+            graph.append(f'[{i}:{audio}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,'
+                         f'atrim=end_sample={clip.duration_ms * 48},asetpts=N/SR/TB,adelay={start}:all=1[a{i}]')
+            sounds.append(f'a{i}')
+    for first, stop, chain in _timed_ranges(effects, length):
+        for name, args in chain:
+            graph.append(f"[{picture}]{name}={args}:enable='gte(n,{first})*lt(n,{stop})'[fx{len(graph)}]")
+            picture = f'fx{len(graph)-1}'
+    graph.append(f'[{picture}]format=yuv420p[v]')
+    graph.append(''.join(f'[{a}]' for a in sounds) +
+                 f'amix=inputs={len(sounds)}:duration=first:normalize=0,atrim=end_sample={samples}[a]')
+    filters_text = ';'.join(graph)
+    cmd.extend(['-filter_complex', filters_text, '-map', '[v]', '-map', '[a]', '-map_metadata', '-1',
+                '-map_chapters', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                '-c:a', 'aac', '-aac_coder', 'twoloop', '-b:a', '192k', '-movflags', '+faststart', str(output)])
+    _run_graph(cmd, filters_text, output, job, _progress(job, 5, 93, total, 'Đang ghép các lớp…'))
+    return total
 
 
 def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path, job: Job,
@@ -146,6 +204,9 @@ def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path
             _check_local(path)
             if not stat.S_ISREG(path.stat().st_mode):
                 raise ValueError('Hãy chọn một tệp video cục bộ, không chọn thư mục.')
+            if item.image:
+                inputs[clip.media_id] = (path, 0, None)
+                continue
             streams = _probe(path, job)
             picture = next((s['index'] for s in streams if s['codec_type'] == 'video'
                             and not s.get('disposition', {}).get('attached_pic')), None)
@@ -157,49 +218,51 @@ def export_timeline(media: dict[str, Media], clips: tuple[Clip, ...], dest: Path
         boundary = (duration_ms * _FPS + 500) // 1000
         segments.append((clip, chain, boundary))
 
-    count = len(segments)
-    # Round cumulative cuts instead of individual lengths, reserving enough frames
-    # that even sub-frame clips remain visible. The minimum can extend the output.
-    total = max(count, segments[-1][2])
-    timed_ranges = _timed_ranges(effects, duration_ms)
     with TemporaryDirectory(prefix='.vietsub-edit-', dir=target.parent) as folder:
         staged = Path(folder)
-        playlist = ['ffconcat version 1.0']
-        elapsed = next_range = 0
-        for index, (clip, chain, boundary) in enumerate(segments, 1):
-            end = min(max(boundary, elapsed + 1), total - (count - index))
-            frames = end - elapsed
-            timed = []
-            while next_range < len(timed_ranges):
-                first, stop, effect_chain = timed_ranges[next_range]
-                if first >= end:
-                    break
-                # n counts frames after the seek/trim, so use clip-local frame indices.
-                lo, hi = max(first, elapsed) - elapsed, min(stop, end) - elapsed
-                timed.extend(f"{name}={args + ':' if args else ''}enable='gte(n,{lo})*lt(n,{hi})'"
-                             for name, args in effect_chain)
-                if stop > end:
-                    break
-                next_range += 1
-            name = f'clip-{index}.nut'
-            status = f'Đang dựng clip {index}/{len(segments)}…'
-            start, span = 5 + 88 * elapsed / total, 88 * frames / total
-            job.progress(start, status)
-            _render_clip(*inputs[clip.media_id], clip, chain, timed, frames, staged / name, job,
-                         _progress(job, start, span, frames, status))
-            # Use cumulative rounded microseconds to avoid drift at many joins.
-            us = round(end * 1_000_000 / _FPS) - round(elapsed * 1_000_000 / _FPS)
-            playlist.extend((f'file {name}', f'duration {us}us'))
-            elapsed = end
-
-        listing = staged / 'timeline.ffconcat'
-        listing.write_text('\n'.join(playlist) + '\n', encoding='ascii')
         output = staged / 'timeline.mp4'
-        job.run([*_FFMPEG, '-protocol_whitelist', 'file', '-format_whitelist', 'concat,nut',
-                 '-f', 'concat', '-safe', '1', '-i', str(listing), '-map', '0:v:0', '-map', '0:a:0',
-                 '-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'copy', '-c:a', 'aac',
-                 '-aac_coder', 'twoloop', '-b:a', '192k', '-movflags', '+faststart', str(output)],
-                line_callback=_progress(job, 93, 6, total, 'Đang ghép hình và tiếng…'))
+        if any(c.advanced or media[c.media_id].image for c in clips):
+            total = _render_scene(media, ordered_clips(clips), effects, inputs, output, job)
+        else:
+            count = len(segments)
+            # Round cumulative cuts, reserving at least one frame per clip.
+            total = max(count, segments[-1][2])
+            timed_ranges = _timed_ranges(effects, duration_ms)
+            playlist = ['ffconcat version 1.0']
+            elapsed = next_range = 0
+            for index, (clip, chain, boundary) in enumerate(segments, 1):
+                end = min(max(boundary, elapsed + 1), total - (count - index))
+                frames = end - elapsed
+                timed = []
+                while next_range < len(timed_ranges):
+                    first, stop, effect_chain = timed_ranges[next_range]
+                    if first >= end:
+                        break
+                    # n counts frames after the seek/trim, so use clip-local frame indices.
+                    lo, hi = max(first, elapsed) - elapsed, min(stop, end) - elapsed
+                    timed.extend(f"{name}={args + ':' if args else ''}enable='gte(n,{lo})*lt(n,{hi})'"
+                                 for name, args in effect_chain)
+                    if stop > end:
+                        break
+                    next_range += 1
+                name = f'clip-{index}.nut'
+                status = f'Đang dựng clip {index}/{len(segments)}…'
+                start, span = 5 + 88 * elapsed / total, 88 * frames / total
+                job.progress(start, status)
+                _render_clip(*inputs[clip.media_id], clip, chain, timed, frames, staged / name, job,
+                             _progress(job, start, span, frames, status))
+                # Use cumulative rounded microseconds to avoid drift at many joins.
+                us = round(end * 1_000_000 / _FPS) - round(elapsed * 1_000_000 / _FPS)
+                playlist.extend((f'file {name}', f'duration {us}us'))
+                elapsed = end
+
+            listing = staged / 'timeline.ffconcat'
+            listing.write_text('\n'.join(playlist) + '\n', encoding='ascii')
+            job.run([*_FFMPEG, '-protocol_whitelist', 'file', '-format_whitelist', 'concat,nut',
+                     '-f', 'concat', '-safe', '1', '-i', str(listing), '-map', '0:v:0', '-map', '0:a:0',
+                     '-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'copy', '-c:a', 'aac',
+                     '-aac_coder', 'twoloop', '-b:a', '192k', '-movflags', '+faststart', str(output)],
+                    line_callback=_progress(job, 93, 6, total, 'Đang ghép hình và tiếng…'))
         job.progress(99, 'Đang kiểm tra MP4…')
         streams = _probe(output, job)
         video = next((s for s in streams if s['codec_type'] == 'video'), {})

@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 import engine
 from video_edit_audio import PreviewAudio
 from video_edit_effects import EFFECTS
-from video_edit_preview import PreviewDecoder
+from video_edit_preview import ScenePreview
 from video_edit_project import Clip, EffectBlock, Project
 
 BG = '#10162a'
@@ -55,14 +55,14 @@ def _clock(ms):
 
 
 def _decode(requests, results):
-    decoder = PreviewDecoder()
+    decoder = ScenePreview()
     try:
         while (request := requests.get()) is not None:
-            token, path, position, width, height, effect, strength, timed = request
+            token, layers, _, width, height, composite, timed = request
             try:
-                result = decoder.read(path, position, width, height, effect, strength, timed)
+                result = decoder.read(layers, width, height, timed, composite)
             except Exception as exc:
-                result = f'{path.name}: {exc}'
+                result = str(exc)
             results.put((token, result))
     finally:
         decoder.close()
@@ -152,7 +152,7 @@ class VideoEditor(tk.Toplevel):
                   foreground=[('selected', TEXT)])
         style.configure('VideoEdit.Treeview.Heading', background=TRACK, foreground=MUTED)
         style.configure('VideoEdit.TNotebook', background=PANEL, borderwidth=0)
-        style.configure('VideoEdit.TNotebook.Tab', background=TRACK, foreground=MUTED, padding=(11, 7))
+        style.configure('VideoEdit.TNotebook.Tab', background=TRACK, foreground=MUTED, padding=(5, 7))
         style.map('VideoEdit.TNotebook.Tab', background=[('selected', LINE)],
                   foreground=[('selected', TEXT)])
         style.configure('VideoEdit.TEntry', fieldbackground=STAGE, foreground=TEXT, insertcolor=TEXT)
@@ -182,9 +182,10 @@ class VideoEditor(tk.Toplevel):
                                                      opaqueresize=False, proxybackground=ACCENT)
         self.timeline_split.add(main, minsize=315, stretch='always')
         library = self._panel(main, 225, 175, '01   KHO VIDEO')
-        self.import_button = self._button(library, '+  Nhập video', self._choose_media, fill='x', pady=(2, 8))
+        self.import_button = self._button(library, '+  Nhập video / ảnh', self._choose_media, fill='x', pady=(2, 8))
         self.append_button = self._button(library, '+  Đưa xuống timeline', self.append,
                                           side='bottom', fill='x', pady=(7, 0))
+        self.layer_button = self._button(library, '+  Lớp phủ tại vạch', self.add_layer, side='bottom', fill='x')
         media_body = tk.Frame(library, bg=PANEL)
         media_body.pack(fill='both', expand=True)
         self.media_list = ttk.Treeview(media_body, columns=('time',), selectmode='browse',
@@ -221,6 +222,18 @@ class VideoEditor(tk.Toplevel):
         tabs.add(looks, text='Hiệu ứng')
         timed = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
         tabs.add(timed, text='Làn FX')
+        layer = tk.Frame(tabs, bg=PANEL, padx=6, pady=6)
+        tabs.add(layer, text='Lớp')
+        self.transform_vars = [tk.StringVar(self) for _ in range(4)]
+        for label, var in zip(('Tâm X (%)', 'Tâm Y (%)', 'Kích thước (%)', 'Độ hiện (%)'), self.transform_vars):
+            row = tk.Frame(layer, bg=PANEL)
+            row.pack(fill='x', pady=2)
+            self._label(row, label, fg=MUTED).pack(side='left')
+            field = ttk.Entry(row, width=7, textvariable=var, style='VideoEdit.TEntry')
+            field.pack(side='right')
+            field.bind('<Return>', lambda _: self.apply_transform())
+        self.transform_button = self._button(layer, 'Áp dụng lớp', self.apply_transform, fill='x', pady=3)
+        self.remove_button = self._button(layer, 'Xóa clip', self.remove_clip, fill='x', pady=3)
         self.fx_label = self._label(timed, 'Chọn khối trên làn FX', fg=ACCENT, wraplength=190)
         self.fx_label.pack(anchor='w')
         self.fx_entries = []
@@ -308,12 +321,13 @@ class VideoEditor(tk.Toplevel):
         scrollbar = ttk.Scrollbar(bottom, orient='horizontal')
         scrollbar.pack(side='bottom', fill='x', padx=(81, 0))
         rail.pack(fill='both', expand=True)
-        gutter = tk.Frame(rail, bg=TRACK, width=79, height=TRACK_END)
+        gutter = self.gutter = tk.Canvas(rail, bg=TRACK, width=79, height=TRACK_END, highlightthickness=0)
         gutter.pack(side='left', fill='y', padx=(0, 2))
-        gutter.pack_propagate(False)
-        self._label(gutter, 'V1  VIDEO', bg=TRACK, fg=MUTED, bold=True).pack(pady=(49, 0))
-        self._label(gutter, 'FX', bg=TRACK, fg='#d9c5ff', bold=True).place(x=12, y=100)
         self.timeline = tk.Canvas(rail, bg=STAGE, height=TRACK_END, highlightthickness=0)
+        vertical = ttk.Scrollbar(rail, orient='vertical', command=self._scroll_tracks)
+        vertical.pack(side='right', fill='y')
+        self.timeline.configure(yscrollcommand=vertical.set)
+        self.timeline.bind('<MouseWheel>', lambda e: self._scroll_tracks('scroll', -1 if e.delta > 0 else 1, 'units'))
         self.timeline.pack(side='left', fill='both', expand=True)
         self.timeline.bind('<Configure>', lambda _: self._draw_timeline())
         self.timeline.bind('<ButtonPress-1>', self._press)
@@ -472,7 +486,7 @@ class VideoEditor(tk.Toplevel):
             self._show_effect_at(start, clip)
 
     def _show_effect_at(self, start, clip):
-        if start <= self.position_ms < start + clip.out_ms - clip.in_ms:
+        if start <= self.position_ms < start + clip.duration_ms:
             self._request_preview()
         else:
             self.seek(start)
@@ -591,18 +605,46 @@ class VideoEditor(tk.Toplevel):
         else:
             start, clip = selected
             self.clip_name.configure(text=self.project.media[clip.media_id].path.name)
-            end = start + clip.out_ms - clip.in_ms
+            end = start + clip.duration_ms
             self.clip_bounds.configure(text=f'Timeline\n{_clock(start)} → {_clock(end)}')
             self._trim_values = (f'{clip.in_ms / 1000:.3f}', f'{clip.out_ms / 1000:.3f}')
+        for var, value in zip(self.transform_vars, (clip.x, clip.y, clip.scale, clip.opacity) if selected else ('',)*4):
+            var.set(value)
         self.in_time.set(self._trim_values[0])
         self.out_time.set(self._trim_values[1])
         self._controls()
 
     def _placements(self):
-        start = 0
-        for clip in self.project.clips:
-            yield start, clip
-            start += clip.out_ms - clip.in_ms
+        return self.project.placements()
+
+    def add_layer(self):
+        if not (selection := self.media_list.selection()) or not self._resolve_pending():
+            return
+        try:
+            self.selected = self.project.add_track(selection[0], self.position_ms)
+        except ValueError as exc:
+            self.notice.set(str(exc))
+            return
+        self.selected_fx = None
+        self._refresh()
+        self._scroll_tracks('moveto', 0)
+        self.inspector_tabs.select(3)
+        self.notice.set('Lớp mới · Kéo để dời, chỉnh vị trí và kích thước bên phải')
+
+    def apply_transform(self):
+        if self._selected() and self._resolve_pending():
+            try:
+                self.project.set_transform(self.selected, *(int(v.get()) for v in self.transform_vars))
+            except ValueError as exc:
+                self.notice.set(f'Nhập số nguyên. {exc}')
+                return
+            self._refresh()
+
+    def remove_clip(self):
+        if self._selected() and self._resolve_pending():
+            self.project.remove_clip(self.selected)
+            self._refresh()
+            self.notice.set('Đã xóa clip khỏi timeline · Ctrl+Z để hoàn tác')
 
     def _selected(self):
         return next(((start, clip) for start, clip in self._placements() if clip.id == self.selected), None)
@@ -656,14 +698,16 @@ class VideoEditor(tk.Toplevel):
         may_split = False
         if selected:
             start, clip = selected
-            may_split = start < self.position_ms < start + clip.out_ms - clip.in_ms
+            may_split = start < self.position_ms < start + clip.duration_ms
         self._save_status()
         for control, enabled in (
             (self.append_button, bool(self.media_list.selection())),
+            (self.layer_button, bool(self.media_list.selection())),
+            (self.transform_button, has_clip), (self.remove_button, has_clip),
             (self.add_fx_button, self.position_ms < self.project.duration_ms),
             (self.trim_button, has_clip), (self.in_entry, has_clip), (self.out_entry, has_clip),
-            (self.left_button, has_clip and ids.index(self.selected) > 0),
-            (self.right_button, has_clip and ids.index(self.selected) < len(ids) - 1),
+            (self.left_button, has_clip and not clip.track_index and ids.index(self.selected) > 0),
+            (self.right_button, has_clip and ids.index(self.selected) < sum(not c.track_index for c in self.project.clips) - 1),
             (self.split_button, may_split), (self.play_button, bool(ids)),
             (self.export_button, bool(ids) or self._export_stop is not None),
         ):
@@ -672,7 +716,7 @@ class VideoEditor(tk.Toplevel):
     def _choose_media(self):
         self._pause()
         paths = filedialog.askopenfilenames(parent=self, title='Nhập video cục bộ', filetypes=[
-            ('Video', '*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.ts'), ('Tất cả tệp', '*')])
+            ('Video và ảnh', '*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.ts *.png *.jpg *.jpeg'), ('Tất cả tệp', '*')])
         if paths:
             self.import_paths(paths)
 
@@ -720,10 +764,9 @@ class VideoEditor(tk.Toplevel):
     def append(self):
         if not (selection := self.media_list.selection()) or not self._resolve_pending():
             return
-        start = self.project.duration_ms
         self.selected_fx = None
         self.selected = self.project.append(selection[0])
-        self.position_ms = start
+        self.position_ms = self._selected()[0]
         self._refresh()
         self._reveal_cursor()
 
@@ -749,7 +792,8 @@ class VideoEditor(tk.Toplevel):
             except ValueError as exc:
                 messagebox.showerror('Cắt clip', str(exc), parent=self)
                 return False
-            self.position_ms = max(start, min(start + last - first - 1, self.position_ms))
+            start, clip = self._selected()
+            self.position_ms = max(start, min(start + clip.duration_ms - 1, self.position_ms))
             self._refresh()
             return True
         return False
@@ -890,6 +934,17 @@ class VideoEditor(tk.Toplevel):
         self._draw_timeline()
         self._reveal_cursor()
 
+    def _scroll_tracks(self, *args):
+        self.timeline.yview(*args)
+        self.gutter.yview_moveto(self.timeline.yview()[0])
+
+    def _lane_at(self, event):
+        offset = self.timeline.canvasy(event.y) - CLIP_TOP
+        row, inside = divmod(offset, 60)
+        if 0 <= row <= self._top_lane and inside <= CLIP_BOTTOM - CLIP_TOP:
+            return self._top_lane - int(row)
+        return None
+
     def _draw_timeline(self):
         canvas = self.timeline
         canvas.delete('all')
@@ -898,11 +953,23 @@ class VideoEditor(tk.Toplevel):
         viewport = max(1, canvas.winfo_width())
         width = viewport * self._zoom
         self._px_per_ms = max(1, width - 24) / max(total, 1000)
-        canvas.configure(scrollregion=(0, 0, width, TRACK_END))
-        canvas.create_rectangle(0, 32, width, 92, fill=TRACK, width=0)
-        canvas.create_rectangle(0, 94, width, TRACK_END, fill='#282147', width=0)
+        self._top_lane = max((c.track_index for c in self.project.clips), default=0)
+        self._rows = 60 * self._top_lane
+        end_y = TRACK_END + self._rows
+        canvas.configure(scrollregion=(0, 0, width, end_y))
+        gutter = self.gutter
+        gutter.delete('all')
+        gutter.configure(scrollregion=(0, 0, 79, end_y))
+        gutter.yview_moveto(canvas.yview()[0])
+        for lane in range(self._top_lane + 1):
+            y = self._rows - lane * 60
+            canvas.create_rectangle(0, 32 + y, width, 91 + y, fill=TRACK, width=0)
+            gutter.create_text(9, 61 + y, anchor='w', text=f'V{lane + 1}  ' + ('LỚP' if lane else 'VIDEO'),
+                               fill=ACCENT if lane else TEXT, font=('TkDefaultFont', 9, 'bold'))
+        gutter.create_text(10, 111 + self._rows, anchor='w', text='FX', fill='#d9c5ff')
+        canvas.create_rectangle(0, 94 + self._rows, width, end_y, fill='#282147', width=0)
         if total > video_end:
-            canvas.create_rectangle(self._x(video_end), 33, width, TRACK_END, fill='#201d32', width=0)
+            canvas.create_rectangle(self._x(video_end), 33, width, end_y, fill='#201d32', width=0)
         if total:
             step = next((v for v in (100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000)
                          if v * self._px_per_ms >= 82), max(300000, round(100 / self._px_per_ms / 60000) * 60000))
@@ -912,26 +979,28 @@ class VideoEditor(tk.Toplevel):
                 canvas.create_line(x, 23, x, 30, fill=LINE)
             media = self.project.media
             for index, (start, clip) in enumerate(self._placements(), 1):
-                left, right = self._x(start), self._x(start + clip.out_ms - clip.in_ms)
+                left, right = self._x(start), self._x(start + clip.duration_ms)
+                y = self._rows - clip.track_index * 60
                 on = clip.id == self.selected
                 effect_label, swatch = EFFECTS[clip.effect]
-                canvas.create_rectangle(left, CLIP_TOP, max(right - 1, left + 1), CLIP_BOTTOM,
+                canvas.create_rectangle(left, CLIP_TOP + y, max(right - 1, left + 1), CLIP_BOTTOM + y,
+                                        tags=(f'V{clip.track_index + 1}', clip.id),
                                         fill='#344c7e' if on else '#263657', outline=ACCENT if on else LINE)
-                canvas.create_line(left + 1, 41, max(right - 2, left + 1), 41,
+                canvas.create_line(left + 1, 41 + y, max(right - 2, left + 1), 41 + y,
                                    fill=swatch if clip.effect != 'none' else ACCENT if on else '#6987c6', width=3)
                 if right - left >= 3 * TRIM_GRIP:
                     for x in (left + 3, right - 4):
-                        canvas.create_line(x, 56, x, 72, fill=ACCENT if on else MUTED, width=2)
+                        canvas.create_line(x, 56 + y, x, 72 + y, fill=ACCENT if on else MUTED, width=2)
                 if right - left > 35:
                     title = f'{index:02d}   {media[clip.media_id].path.stem}'
                     chars = max(1, int((right - left - 16) / 8))
-                    canvas.create_text(left + 8, 61, text=title if len(title) <= chars else title[:chars - 1] + '…',
+                    canvas.create_text(left + 8, 61 + y, text=title if len(title) <= chars else title[:chars - 1] + '…',
                                        fill=TEXT, anchor='w', font=('TkDefaultFont', 9, 'bold'))
                 if right - left > 72:
-                    detail = f'{(clip.out_ms - clip.in_ms) / 1000:.2f} s'
+                    detail = f'{(clip.duration_ms) / 1000:.2f} s'
                     if clip.effect != 'none' and right - left > 148:
                         detail += f'  ·  {effect_label}'
-                    canvas.create_text(left + 8, 78, text=detail,
+                    canvas.create_text(left + 8, 78 + y, text=detail,
                                        fill='#d0dafa', anchor='w', font=('TkDefaultFont', 8))
         else:
             canvas.create_text(18, 62, text='Chọn video trong kho để đưa xuống timeline.', fill=MUTED, anchor='w')
@@ -942,16 +1011,16 @@ class VideoEditor(tk.Toplevel):
             left, right = self._x(first), self._x(last)
             on = block.id == self.selected_fx
             name, swatch = EFFECTS[block.effect]
-            canvas.create_rectangle(left, FX_TOP, max(left + 1, right - 1), FX_BOTTOM,
+            canvas.create_rectangle(left, (FX_TOP + self._rows), max(left + 1, right - 1), (FX_BOTTOM + self._rows),
                                     fill='#593c82' if on else '#3e305f',
                                     outline=ACCENT if on else swatch, dash=(4, 2) if draft else ())
             if right - left >= 3 * TRIM_GRIP:
                 for x in (left + 3, right - 4):
-                    canvas.create_line(x, FX_TOP + 7, x, FX_BOTTOM - 7, fill=MUTED, width=2)
+                    canvas.create_line(x, (FX_TOP + self._rows) + 7, x, (FX_BOTTOM + self._rows) - 7, fill=MUTED, width=2)
             chars = int((right - left - 19) / 8)
             if chars >= 2:
                 title = f'{name} · {block.strength}%'
-                canvas.create_text(left + 9, (FX_TOP + FX_BOTTOM) // 2, anchor='w', fill=TEXT,
+                canvas.create_text(left + 9, ((FX_TOP + self._rows) + (FX_BOTTOM + self._rows)) // 2, anchor='w', fill=TEXT,
                                    text=title if len(title) <= chars else title[:chars - 1] + '…',
                                    font=('TkDefaultFont', 9, 'bold'))
         self._draw_cursor()
@@ -964,7 +1033,7 @@ class VideoEditor(tk.Toplevel):
         canvas = self.timeline
         canvas.delete('playhead')
         x = self._x(self.position_ms)
-        canvas.create_line(x, 22, x, TRACK_END, fill=ACCENT, width=2, tags='playhead')
+        canvas.create_line(x, 22, x, TRACK_END + self._rows, fill=ACCENT, width=2, tags='playhead')
         canvas.create_polygon(x - 5, 22, x + 5, 22, x, 30, fill=ACCENT, tags='playhead')
 
     def _reveal_cursor(self):
@@ -979,13 +1048,13 @@ class VideoEditor(tk.Toplevel):
 
     def _clip_at(self, ms):
         for start, clip in self._placements():
-            if start <= ms < start + clip.out_ms - clip.in_ms:
+            if start <= ms < start + clip.duration_ms:
                 return start, clip
         return None
 
     def _trim_edge(self, event, match):
         start, clip = match
-        left, right = self._x(start), self._x(start + clip.out_ms - clip.in_ms)
+        left, right = self._x(start), self._x(start + clip.duration_ms)
         if right - left < 3 * TRIM_GRIP:
             return None
         x = self.timeline.canvasx(event.x)
@@ -996,14 +1065,14 @@ class VideoEditor(tk.Toplevel):
         return None
 
     def _clip_under_pointer(self, event):
-        if CLIP_TOP <= event.y <= CLIP_BOTTOM:
+        if (lane := self._lane_at(event)) is not None:
             x = self.timeline.canvasx(event.x)
             return next(((start, clip) for start, clip in self._placements()
-                         if self._x(start) <= x < self._x(start + clip.out_ms - clip.in_ms)), None)
+                         if clip.track_index == lane and self._x(start) <= x < self._x(start + clip.duration_ms)), None)
         return None
 
     def _fx_under_pointer(self, event):
-        if FX_TOP <= event.y <= FX_BOTTOM:
+        if FX_TOP <= self.timeline.canvasy(event.y) - self._rows <= FX_BOTTOM:
             x = self.timeline.canvasx(event.x)
             padded = None
             for block in self.project.effects:
@@ -1038,7 +1107,7 @@ class VideoEditor(tk.Toplevel):
         canvas.delete('trim-guide')
         if drag := self._trim_drag:
             x = self._x(drag.start + drag.source_edge - drag.clip.in_ms)
-            canvas.create_line(x, 25, x, CLIP_BOTTOM + 5, width=2, dash=(4, 3), fill=ACCENT, tags='trim-guide')
+            canvas.create_line(x, 25, x, CLIP_BOTTOM + self._rows - drag.clip.track_index * 60 + 5, width=2, dash=(4, 3), fill=ACCENT, tags='trim-guide')
 
     def _trim_drag_to(self, event):
         drag = self._trim_drag
@@ -1058,6 +1127,9 @@ class VideoEditor(tk.Toplevel):
             return 'break'
 
     def _cancel_timeline_drag(self, event=None):
+        if self._drag:
+            self._drag = None
+            self._ignore_drag = True
         if self._block_drag is None:
             return self._cancel_trim_drag(event)
         self._block_drag = None
@@ -1131,7 +1203,8 @@ class VideoEditor(tk.Toplevel):
                 self._trim_drag = _TrimDrag(clip, start, edge, self.timeline.canvasx(event.x), self._px_per_ms,
                                             clip.in_ms if edge else clip.out_ms)
                 return
-            self._drag = (clip.id, event.x)
+            self.timeline.focus_set()
+            self._drag = (clip.id, event.x, start, clip.track_index)
         self.seek(ms)
 
     def _motion(self, event):
@@ -1159,7 +1232,7 @@ class VideoEditor(tk.Toplevel):
             self._ignore_drag = False
             return
         if block_drag := self._block_drag:
-            if not (FX_TOP <= event.y <= FX_BOTTOM and 0 <= event.x < self.timeline.winfo_width()):
+            if not (FX_TOP <= self.timeline.canvasy(event.y) - self._rows <= FX_BOTTOM and 0 <= event.x < self.timeline.winfo_width()):
                 self._cancel_timeline_drag()
                 self._ignore_drag = False
                 return
@@ -1179,7 +1252,7 @@ class VideoEditor(tk.Toplevel):
                     self.notice.set('Đã đổi mốc FX · Có thể hoàn tác')
             return
         if drag := self._trim_drag:
-            if not (CLIP_TOP <= event.y <= CLIP_BOTTOM and 0 <= event.x < self.timeline.winfo_width()):
+            if not (self._lane_at(event) == drag.clip.track_index and 0 <= event.x < self.timeline.winfo_width()):
                 self._cancel_trim_drag()
                 self._ignore_drag = False
                 return
@@ -1188,22 +1261,43 @@ class VideoEditor(tk.Toplevel):
             clip = drag.clip
             first, last = (boundary, clip.out_ms) if drag.leading else (clip.in_ms, boundary)
             if (first, last) != (clip.in_ms, clip.out_ms):
-                self.project.trim(clip.id, first, last)
-                self.position_ms = drag.start if drag.leading else drag.start + last - first - 1
+                try:
+                    self.project.trim(clip.id, first, last)
+                except ValueError as exc:
+                    self.notice.set(str(exc))
+                    self._refresh()
+                    return
+                start, updated = self._selected()
+                self.position_ms = start if drag.leading else start + updated.duration_ms - 1
                 self._refresh()
                 self._reveal_cursor()
-                self.notice.set('Đã cắt clip và dồn các clip sau · Có thể hoàn tác')
+                self.notice.set('Đã cắt clip · Có thể hoàn tác')
             else:
                 self._draw_trim_guide()
                 self.seek(self._time_at(event))
                 self.notice.set('Mốc cắt không đổi')
             return
         dragging, self._drag = self._drag, None
-        if dragging and CLIP_TOP <= event.y <= CLIP_BOTTOM and abs(event.x - dragging[1]) >= 9 and self._resolve_trim():
-            if (hit := self._clip_at(self._time_at(event))) and hit[1].id != dragging[0]:
-                index = self.project.clips.index(hit[1])
-                self._move_to(dragging[0], index)
+        lane = self._lane_at(event)
+        if not dragging or lane is None or not 0 <= event.x < self.timeline.winfo_width():
+            return
+        identifier, x, start, origin = dragging
+        if (lane == origin and abs(event.x - x) < 9) or not self._resolve_trim():
+            return
+        if not lane and not origin:
+            if (hit := self._clip_under_pointer(event)) and hit[1].id != identifier:
+                self._move_to(identifier, self.project.clips.index(hit[1]))
                 self.notice.set('Đã đổi thứ tự clip · Có thể hoàn tác')
+            return
+        try:
+            at = max(0, start + round((event.x - x) / self._px_per_ms)) if lane else None
+            self.project.move_clip(identifier, lane, at)
+        except ValueError as exc:
+            self.notice.set(str(exc))
+            return
+        self.position_ms = self._selected()[0]
+        self._refresh()
+        self.notice.set(f'Đã dời clip tới V{lane + 1} · Có thể hoàn tác')
 
     def seek(self, position_ms):
         self._pause()
@@ -1284,16 +1378,26 @@ class VideoEditor(tk.Toplevel):
             ms = min(self.position_ms, last_frame)
             if (block_drag := self._block_drag) and block_drag.start_ms <= last_frame:
                 ms = max(block_drag.start_ms, min(ms, block_drag.end_ms - 1))
-            if not (match := self._clip_at(ms)):
-                self.preview_image = None
-                self.preview.configure(image='', text='Chưa có clip trên timeline')
-                return
-            start, clip = match
-            source_ms = clip.in_ms + ms - start
-        path = self.project.media[clip.media_id].path
+        if not self.project.clips:
+            self.preview_image = None
+            self.preview.configure(image='', text='Chưa có clip trên timeline')
+            return
+        layers = []
+        media = self.project.media
+        for start, clip in self._placements():
+            if drag and clip.track_index == drag.clip.track_index:
+                if clip != drag.clip:
+                    continue
+                position = source_ms
+            elif start <= ms < start + clip.duration_ms:
+                position = clip.in_ms + ms - start
+            else:
+                continue
+            if self._effect_drag == clip.id:
+                clip = replace(clip, effect_strength=self._effect_level.get())
+            layers.append((clip, media[clip.media_id], position))
         width = max(120, min(960, self.preview.winfo_width() - 4))
         height = max(68, min(650, self.preview.winfo_height() - 4))
-        strength = self._effect_level.get() if self._effect_drag == clip.id else clip.effect_strength
         blocks = self.project.effects
         if self._block_drag:
             drag = self._block_drag
@@ -1302,7 +1406,8 @@ class VideoEditor(tk.Toplevel):
         active = next((block for block in blocks if block.start_ms <= ms < block.end_ms), None)
         timed = None if active is None else (active.effect, self._effect_level.get()
                                               if self._effect_drag == active.id else active.strength)
-        self._request = (self._token, path, source_ms, width, height, clip.effect, strength, timed)
+        composite = any(c.advanced or media[c.media_id].image for c in self.project.clips)
+        self._request = (self._token, layers, layers[0][2] if layers else ms, width, height, composite, timed)
         self._send_preview()
 
     def _send_preview(self):

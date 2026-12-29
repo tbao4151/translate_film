@@ -36,6 +36,7 @@ class Media:
     path: Path
     duration_ms: int
     has_audio: bool | None = None
+    image: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,14 @@ class Clip:
     effect_strength: int = 100
     track_index: int = 0
     start_ms: int = 0
+    x: int = 50
+    y: int = 50
+    scale: int = 100
+    opacity: int = 100
+
+    @property
+    def advanced(self):
+        return bool(self.track_index or (self.x, self.y, self.scale, self.opacity) != (50, 50, 100, 100))
 
     @property
     def duration_ms(self):
@@ -70,6 +79,9 @@ def placements(clips):
 
 def ordered_clips(clips):
     for c in clips:
+        if (any(type(v) is not int or not 0 <= v <= 100 for v in (c.x, c.y, c.opacity)) or
+                type(c.scale) is not int or not 1 <= c.scale <= 200):
+            raise ValueError('X, Y, độ hiện: 0–100%; kích thước: 1–200%.')
         if (type(c.track_index) is not int or not 0 <= c.track_index < MAX_TRACKS or
                 type(c.start_ms) is not int or not 0 <= c.start_ms <= _MAX_EFFECT_END_MS - c.duration_ms or
                 (not c.track_index and c.start_ms)):
@@ -140,7 +152,7 @@ class Project:
         lane = max((c.track_index for c in self._clips), default=0) + 1
         if lane >= MAX_TRACKS:
             raise ValueError(f'Đã dùng đến làn V{MAX_TRACKS}.')
-        clip = Clip(self._new_id(), media_id, 0, media.duration_ms, track_index=lane, start_ms=start_ms)
+        clip = Clip(self._new_id(), media_id, 0, media.duration_ms, track_index=lane, start_ms=start_ms, scale=50)
         self._set_clips(self._clips + (clip,))
         return clip.id
 
@@ -153,6 +165,11 @@ class Project:
         updated = replace(clip, track_index=track_index, start_ms=start_ms)
         self._set_clips(self._clips[:index] + self._clips[index + 1:] + (updated,))
 
+    def set_transform(self, clip_id, x, y, scale, opacity):
+        index, clip = self._require_clip(clip_id)
+        updated = replace(clip, x=x, y=y, scale=scale, opacity=opacity)
+        self._set_clips(self._clips[:index] + (updated,) + self._clips[index + 1:])
+
     def remove_clip(self, clip_id: str) -> None:
         index, _ = self._require_clip(clip_id)
         self._set_clips(self._clips[:index] + self._clips[index + 1:])
@@ -162,9 +179,18 @@ class Project:
         """Đọc thông tin tệp cục bộ, không sao chép hay sửa tệp nguồn."""
         try:
             source = Path(path)
-            if not stat.S_ISREG(source.stat().st_mode):
+            if str(source).startswith(('\\', '//')) or not stat.S_ISREG(source.stat().st_mode):
                 raise ValueError('Hãy chọn một tệp video cục bộ, không chọn thư mục.')
             source = source.resolve(strict=True)
+            if str(source).startswith(('\\', '//')):
+                raise ValueError('Không dùng đường dẫn mạng.')
+            if source.suffix.lower() in ('.png', '.jpg', '.jpeg'):
+                from PIL import Image
+                with Image.open(source, formats=('PNG', 'JPEG')) as image:
+                    if image.width * image.height > 32_000_000 or getattr(image, 'is_animated', False):
+                        raise ValueError('Cần ảnh tĩnh tối đa 32 triệu điểm ảnh.')
+                    image.verify()
+                return Media(source, 5000, False, True)
             # Some FFmpeg demuxers follow playlist references, even with a .mp4 suffix.
             with source.open('rb') as file:
                 prefix = file.read(256).lstrip(b'\xef\xbb\xbf \t\r\n')
@@ -269,9 +295,9 @@ class Project:
     def save(self) -> None:
         """Lưu JSON nguyên tử; từ chối nếu bản trên đĩa không còn khớp."""
         data = {
-            'version': _VERSION if any(c.track_index for c in self._clips) else 4,
+            'version': _VERSION if any(c.advanced for c in self._clips) or any(m.image for m in self._media.values()) else 4,
             'media': {key: {'path': str(media.path), 'duration_ms': media.duration_ms,
-                            'has_audio': media.has_audio} for key, media in self._media.items()},
+                            'has_audio': media.has_audio, 'image': media.image} for key, media in self._media.items()},
             'clips': [asdict(c) for c in self._clips],
             'effects': [{'id': block.id, 'start_ms': block.start_ms, 'end_ms': block.end_ms,
                          'effect': block.effect, 'strength': block.strength} for block in self._effects],
@@ -323,7 +349,10 @@ class Project:
                         or not Path(source).is_absolute() or source.startswith(('\\', '//')) or type(duration) is not int or duration <= 0
                         or (has_audio is not None and type(has_audio) is not bool)):
                     raise ValueError('Thông tin video không hợp lệ.')
-                self._media[media_id] = Media(Path(source), duration, has_audio)
+                image = row.get('image', False)
+                if type(image) is not bool or image and (data['version'] < 5 or has_audio is not False):
+                    raise ValueError('Thông tin ảnh không hợp lệ.')
+                self._media[media_id] = Media(Path(source), duration, has_audio, image)
             ids = set(self._media)
             clips = []
             for row in data['clips']:
@@ -335,7 +364,9 @@ class Project:
                 clip = Clip(row['id'], row['media_id'], row['in_ms'], row['out_ms'], effect,
                             strength if effect != 'none' else 100)
                 if data['version'] >= 5:
-                    clip = replace(clip, track_index=row['track_index'], start_ms=row['start_ms'])
+                    clip = replace(clip, track_index=row['track_index'], start_ms=row['start_ms'],
+                                   x=row.get('x', 50), y=row.get('y', 50), scale=row.get('scale', 100),
+                                   opacity=row.get('opacity', 100))
                 elif row.get('track_index') or row.get('start_ms'):
                     raise ValueError('Phiên bản cũ không hỗ trợ nhiều làn.')
                 if not isinstance(clip.id, str) or not clip.id.strip() or clip.id in ids:

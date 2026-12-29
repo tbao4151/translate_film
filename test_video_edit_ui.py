@@ -74,6 +74,33 @@ class VideoEditUI(unittest.TestCase):
 
         self.wait_for(lambda: editor.preview_image is not previous and has_color())
 
+    def test_overlay_at_cursor_preview_drag_delete_and_undo(self):
+        e = self.open_editor()
+        self.wait_for(lambda: e.project.clips)
+        self.assertTrue(hasattr(e, 'layer_button'), 'Missing add layer action')
+        e.import_paths((self.blue,))
+        self.wait_for(lambda: len(e.project.media) == 2)
+        e.seek(400)
+        e.layer_button.invoke()
+        self.assertEqual(e.project.duration_ms, 2400)
+        self.assertTrue(e.timeline.find_withtag('V2'))
+        self.assert_preview(e, 399, 0)
+        self.assert_preview(e, 400, 2)
+        self.assertGreater(e.preview_image.get(5, 5)[0], 200)
+        canvas = e.timeline
+        x = round(e._x(800))
+        canvas.event_generate('<ButtonPress-1>', x=x, y=60)
+        canvas.event_generate('<B1-Motion>', x=round(e._x(1000)), y=60)
+        canvas.event_generate('<ButtonRelease-1>', x=round(e._x(1000)), y=60)
+        self.assertAlmostEqual(e.project.clips[-1].start_ms, 600, delta=5)
+        e.remove_button.invoke()
+        self.assertEqual(len(e.project.clips), 1)
+        e.undo()
+        self.assert_preview(e, 900, 2)
+        e.save()
+        e.destroy()
+        self.assert_preview(self.open_editor(), 500, 0)
+
     def test_two_clips_preview_join_edit_save_and_reopen_without_touching_sources(self):
         original = [path.read_bytes() for path in (self.red, self.blue, self.native)]
         editor = self.open_editor()

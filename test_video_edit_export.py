@@ -80,6 +80,38 @@ class TimelineExportTest(unittest.TestCase):
                           '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1')
         return max(map(abs, array('h', pcm)))
 
+    def test_layers_are_composited_only_inside_their_intervals(self):
+        clips = (Clip('base', 'landscape', 0, 1000),
+                 Clip('blue', 'portrait', 0, 500, track_index=1, start_ms=200))
+        self.export(clips=clips)
+        self.assertAlmostEqual(self.video_duration(), 1.0, places=2)
+        a, b, c, d = self.frame_pixels([5, 6, 20, 21])
+        self.assertGreater(min(a[0], b[2], c[2], d[0]), 210)
+        self.assertGreater(self.pixel('0.4', 80, 80)[0], 210)
+
+    def test_transparent_png_layer_position_size_opacity_and_gap(self):
+        from PIL import Image
+        from video_edit_project import Project
+        path = self.dest.parent / 'logo.png'
+        image = Image.new('RGBA', (160, 90), (0, 0, 255, 255))
+        image.paste((0, 0, 0, 0), (0, 0, 80, 90))
+        image.save(path)
+        p = Project(path.with_suffix('.json'))
+        self.assertTrue(hasattr(p, 'set_transform'), 'Missing overlay controls')
+        img = p.import_video(path)
+        a = p.add_track(img, 200)
+        p.trim(a, 0, 600)
+        p.set_transform(a, 25, 25, 40, 50)
+        p.save()
+        r = Project(path.with_suffix('.json'))
+        self.assertEqual(r.clips, p.clips)
+        self.export(media=r.media, clips=r.clips)
+        self.assertAlmostEqual(self.video_duration(), .8, places=2)
+        self.assertLess(max(self.pixel('0.1', 450, 180)), 10)
+        self.assertLess(max(self.pixel('0.5', 200, 180)), 10)
+        self.assertAlmostEqual(self.pixel('0.5', 450, 180)[2], 127, delta=12)
+        self.assertLess(max(self.pixel('0.5', 630, 180)), 10)
+
     def test_trimmed_clips_keep_timeline_order_effect_aspect_and_audio(self):
         sources = {item.path: item.path.read_bytes() for item in self.media.values()}
         self.assertEqual(self.export(), self.dest)

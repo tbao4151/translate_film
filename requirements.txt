@@ -1,6 +1,7 @@
 faster-whisper>=1.1,<2
 # Faster Whisper 1.2.1 uses av.open(metadata_errors=...), removed in PyAV 19.
 av>=11,<19
+Pillow>=10.3,<14
 transformers>=4.48,<5
 torch>=2.6,<3
 sentencepiece>=0.2,<1

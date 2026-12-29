@@ -1,5 +1,7 @@
 """Local video-only preview for the basic timeline editor."""
 from fractions import Fraction
+from io import BytesIO
+from PIL import Image
 
 from video_edit_effects import filters
 from video_edit_project import VIDEO_FORMATS
@@ -85,3 +87,68 @@ class PreviewDecoder:
         except Exception:
             self.close()
             raise
+
+
+def _image_effects(image, chain):
+    if not chain:
+        return image
+    import av
+    frame = av.VideoFrame.from_image(image.convert('RGB'))
+    frame.time_base, frame.pts = Fraction(1, 30), 0
+    graph = av.filter.Graph()
+    graph.threads = 1
+    graph.link_nodes(graph.add_buffer(template=frame),
+                     *(graph.add(name, args) for name, args in chain), graph.add('buffersink'))
+    graph.configure()
+    graph.push(frame)
+    result = graph.pull().to_image()
+    if 'A' in image.getbands():
+        result.putalpha(image.getchannel('A'))
+    return result
+
+
+class ScenePreview:
+    """One decoder per visible lane, never a cache of whole clips."""
+
+    def __init__(self):
+        self.decoders = {}
+
+    def close(self):
+        for decoder in self.decoders.values():
+            decoder.close()
+        self.decoders.clear()
+
+    def read(self, layers, width, height, timed, composite):
+        if not composite and len(layers) == 1:
+            clip, media, position = layers[0]
+            if 0 not in self.decoders:
+                self.decoders[0] = PreviewDecoder()
+            return self.decoders[0].read(media.path, position, width, height,
+                                         clip.effect, clip.effect_strength, timed)
+        unit = max(1, min(width // 16, height // 9))
+        width, height = unit * 16, unit * 9
+        canvas = Image.new('RGB', (width, height))
+        active = {c.track_index for c, media, _ in layers if not media.image}
+        for key in set(self.decoders) - active:
+            self.decoders.pop(key).close()
+        for c, media, position in layers:
+            size = max(1, round(width * c.scale / 100)), max(1, round(height * c.scale / 100))
+            if media.image:
+                with Image.open(media.path, formats=('PNG', 'JPEG')) as source:
+                    if source.width * source.height > 32_000_000:
+                        raise ValueError('Ảnh quá lớn.')
+                    factor = min(size[0] / source.width, size[1] / source.height)
+                    image = source.convert('RGBA').resize(tuple(max(1, round(n * factor)) for n in source.size))
+                image = _image_effects(image, filters(c.effect, c.effect_strength))
+            else:
+                if c.track_index not in self.decoders:
+                    self.decoders[c.track_index] = PreviewDecoder()
+                ppm = self.decoders[c.track_index].read(media.path, position, *size, c.effect, c.effect_strength)
+                image = Image.open(BytesIO(ppm)).convert('RGBA')
+            x = round(width * c.x / 100 - image.width / 2)
+            y = round(height * c.y / 100 - image.height / 2)
+            alpha = image.getchannel('A').point(lambda a: a * c.opacity / 100)
+            canvas.paste(image, (x, y), alpha)
+        if timed:
+            canvas = _image_effects(canvas, filters(*timed))
+        return f'P6\n{width} {height}\n255\n'.encode('ascii') + canvas.tobytes()
